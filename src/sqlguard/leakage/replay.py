@@ -56,7 +56,7 @@ from sqlglot import exp
 from sqlguard.core.catalog import HistoryGap, LakehouseCatalog, naive_utc
 from sqlguard.core.duck import connect
 from sqlguard.core.parsing import parse_single
-from sqlguard.leakage.analysis import analyze
+from sqlguard.leakage.analysis import analyze, row_counting_windows
 from sqlguard.leakage.spec import LeakageSpec
 
 _STRICT = timedelta(microseconds=1)
@@ -399,6 +399,7 @@ class Replayer:
         self._reads: dict[tuple[str, int | None], pa.Table] = {}
         self._predates: dict[tuple[str, datetime], bool] = {}
         self._schema: dict | None = None
+        self._duplicates: str | None = None
         self._flying: dict[str, dict[datetime, float]] = {}
         self._flight_errors: dict[str, str] = {}  # why a table's in-flight scoring was skipped
         self._counts: dict[tuple, dict[tuple, int]] = {}
@@ -768,6 +769,33 @@ class Replayer:
             ref.node.set("catalog", None)
         return analysis.qualified.sql(dialect=self.spec.dialect)
 
+    def _duplicate_keys(self) -> str:
+        """Why (entity keys, prediction time) does not name one row of the label table ('' when it
+        does). Rows that share the pair cannot be told apart by time, which a window that counts
+        rows needs."""
+        if self._duplicates is None:
+            names = [*self.spec.entity_keys, self.spec.prediction_ts]
+            columns = [_column(self.labels, name) for name in names]
+            counted = self.labels.group_by(columns).aggregate([([], "count_all")])
+            extra = pc.sum(pc.greater(counted.column("count_all"), 1)).as_py() or 0
+            self._duplicates = (
+                f"{extra} (entity keys, prediction time) pair(s) of {self.spec.label_table} "
+                f"({', '.join(names)}) name more than one row"
+                if extra
+                else ""
+            )
+        return self._duplicates
+
+    def _counts_label_rows(self, sql: str) -> bool:
+        """Does the query have a window that counts rows in a SELECT that reads the label table?
+        True also when the query cannot be traced: the premise is then not shown to be harmless."""
+        if self._schema is None:
+            self._schema = self.catalog.schema_for()
+        try:
+            return bool(row_counting_windows(analyze(sql, self.spec, self._schema)))
+        except Exception:  # noqa: BLE001 - an unreadable query is not shown safe
+            return True
+
     def _ignored_output(self, column: str, output: pa.Table) -> bool:
         """Is this output column left out of the comparison because the spec declares it a label
         or metadata? A `features` list is trusted only if every name in it is a column of the
@@ -798,6 +826,15 @@ class Replayer:
         if self._time_error:
             return ReplayResult(
                 ReplayStatus.UNVERIFIABLE, reason=self._time_error, insufficient_evidence=True
+            )
+        if (duplicated := self._duplicate_keys()) and self._counts_label_rows(sql):
+            return ReplayResult(
+                ReplayStatus.UNVERIFIABLE,
+                reason=(
+                    f"{duplicated}, and the query has a window that counts rows (LAG / LEAD, a "
+                    "ROWS frame, ROW_NUMBER / RANK) over it: which of them is earlier is not "
+                    "defined, so replay cannot say what was knowable"
+                ),
             )
         sql = self._keep_label_cutoffs(sql)
         try:

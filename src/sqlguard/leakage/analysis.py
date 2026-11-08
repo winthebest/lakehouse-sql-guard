@@ -3743,6 +3743,48 @@ def _window_issues(analysis: QueryAnalysis, resolver: _Resolver):
     return issues
 
 
+# window functions whose value depends on how many rows come before, after or equal to a row
+_COUNTS_ROWS = (
+    exp.Lag,
+    exp.Lead,
+    exp.RowNumber,
+    exp.Rank,
+    exp.DenseRank,
+    exp.FirstValue,
+    exp.LastValue,
+    exp.NthValue,
+    exp.Ntile,
+    exp.CumeDist,
+    exp.PercentRank,
+)
+
+
+def row_counting_windows(analysis: QueryAnalysis) -> list[exp.Window]:
+    """Windows that count rows (ROWS frames, LAG / LEAD, ROW_NUMBER / RANK and kin) in a SELECT
+    that reads the label table, directly or through CTEs and derived tables.
+
+    A frame by value (RANGE, or the default frame of an ORDER BY) puts rows stamped at one instant
+    on the same side of the cut. A window that counts rows does not: where several label rows share
+    an (entity key, prediction time) pair, which of them is "earlier" is arbitrary. A window in a
+    SELECT that joins to the label table counts the rows it multiplies as well. A query the
+    analysis could not trace is answered as if every window counted rows."""
+    resolver = analysis.resolver
+    windows = list(analysis.qualified.find_all(exp.Window))
+    if resolver is None:
+        return windows
+    labels = [r for r in analysis.refs if r.kind == "label"]
+    found = []
+    for window in windows:
+        parts = _window_parts(window)
+        frame = parts.spec.args.get("kind") if parts.spec is not None else None
+        if not (isinstance(parts.func, _COUNTS_ROWS) or str(frame or "").upper() == "ROWS"):
+            continue
+        scope = resolver.scope_of(window)
+        if scope is None or any(_reaches(scope, ref, resolver, set()) for ref in labels):
+            found.append(window)
+    return found
+
+
 def _reaches(scope: Scope, target: TableRef, resolver: _Resolver, seen: set[int]) -> bool:
     if id(scope) in seen:
         return False
