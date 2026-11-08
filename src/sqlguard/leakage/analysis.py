@@ -613,6 +613,33 @@ def _amount_seconds(
     return value * per, _UNIT_SLACK.get(_unit_name(unit), 0.0) * abs(value)
 
 
+_CALENDAR_UNITS = {"DAY", "WEEK"}
+_CLOCK_UNITS = {"HOUR", "MINUTE", "SECOND", "MILLISECOND", "MICROSECOND"}
+# The most a change of clock moves a calendar day: the difference between the zone's UTC offsets at
+# the two ends, an hour almost everywhere and two where summer time was doubled.
+_CLOCK_CHANGE = 7200.0
+
+
+def _unit_kinds(amount: exp.Expression, unit: exp.Expression | None) -> tuple[bool, bool]:
+    """(has a day or week part, has an hour-or-shorter part) of an interval."""
+    names: list[str] = []
+    if isinstance(amount, exp.Interval):
+        inner = amount.this
+        while isinstance(inner, exp.Paren | exp.Neg):
+            inner = inner.this
+        text = str(inner.name).strip()
+        if amount.unit is None and " " in text:
+            names = [_unit_name(exp.var(word)) for word in text.split()[1::2]]
+        elif amount.unit is not None:
+            names = [_unit_name(amount.unit)]
+    elif unit is not None:
+        names = [_unit_name(unit)]
+    return (
+        any(name in _CALENDAR_UNITS for name in names),
+        any(name in _CLOCK_UNITS for name in names),
+    )
+
+
 def _constant(node: exp.Expression) -> float | None:
     """Evaluate a numeric literal expression (literals, sign, parentheses, * and /)."""
     if isinstance(node, exp.Paren):
@@ -653,6 +680,11 @@ class _Peeled:
     # a cast to a timestamp type or DATE was peeled: it can turn a plain timestamp into an instant
     # (in the session's zone) or the reverse, which the zone arithmetic cannot follow
     retyped: bool = False
+    # intervals of days or weeks (a calendar day is not always 24 hours long where the clock
+    # changes) and of hours or less were added; both together put a bound within an hour of its
+    # nominal place
+    calendar: bool = False
+    clock: bool = False
 
 
 @lru_cache(maxsize=256)
@@ -723,7 +755,7 @@ def _peel(node: exp.Expression, dialect: str = "duckdb") -> _Peeled | None:
     epoch = stamp_only = False
     scale = 1.0
     zones: list[str] = []
-    retyped = False
+    retyped = calendar = clock = False
     while True:
         if isinstance(node, exp.Paren):
             node = node.this
@@ -761,6 +793,8 @@ def _peel(node: exp.Expression, dialect: str = "duckdb") -> _Peeled | None:
                 return None
             sign = 1 if isinstance(node, exp.Add) else -1
             offset, up, down = _shift(offset, up, down, sign * got[0], got[1])
+            days, hours = _unit_kinds(node.expression, None)
+            calendar, clock = calendar or days, clock or hours
             node = node.this
         elif isinstance(node, _DATE_ADD + _DATE_SUB):
             got = _amount_seconds(node.expression, node.args.get("unit"))
@@ -768,6 +802,8 @@ def _peel(node: exp.Expression, dialect: str = "duckdb") -> _Peeled | None:
                 return None
             sign = -1 if isinstance(node, _DATE_SUB) else 1
             offset, up, down = _shift(offset, up, down, sign * got[0], got[1])
+            days, hours = _unit_kinds(node.expression, node.args.get("unit"))
+            calendar, clock = calendar or days, clock or hours
             node = node.this
         elif isinstance(node, exp.TimeToUnix) or (
             isinstance(node, exp.Extract) and node.this.name.upper() == "EPOCH"
@@ -796,6 +832,8 @@ def _peel(node: exp.Expression, dialect: str = "duckdb") -> _Peeled | None:
         stamp_only,
         tuple(reversed(zones)),
         retyped,
+        calendar,
+        clock,
     )
 
 
@@ -995,6 +1033,11 @@ class Resolved:
     # (table, column) of the unique key this stands for: a value read as "the prediction time of the
     # row with this key". It only equals another value of the same key, never a time or another key.
     keyed_by: tuple[str, str] | None = None
+    # day-or-week and hour-or-shorter intervals on the path (see `_Peeled`), and whether the
+    # column may be an instant, which is when a day is not always 24 hours
+    calendar: bool = False
+    clock: bool = False
+    clock_changes: bool = False
 
     @property
     def exact(self) -> bool:
@@ -1134,6 +1177,9 @@ class _Resolver:
                     aware,
                     peeled.retyped,
                     keyed_by=standing_for,
+                    calendar=peeled.calendar,
+                    clock=peeled.clock,
+                    clock_changes=self.may_change_clock(ref, column.name),
                 )
             ]
         if not isinstance(source, Scope):
@@ -1229,6 +1275,9 @@ class _Resolver:
                         g.scale,
                         g.converted,
                         g.keyed_by,
+                        peeled.calendar or g.calendar,
+                        peeled.clock or g.clock,
+                        g.clock_changes,
                     )
                 )
         return resolved
@@ -1363,6 +1412,16 @@ class _Resolver:
         if low >= 0:
             return high, 0.0, high - low, aware
         return None
+
+    def may_change_clock(self, ref: TableRef, column: str) -> bool:
+        """May a day shift of this column be 23 or 25 hours long? Only an instant (a timestamp
+        with a time zone, or one whose type is not known) can be moved across a change of clock
+        by a calendar interval; a plain timestamp, a DATE and a number cannot."""
+        return (
+            self.is_aware(ref, column) is not False
+            and not self.is_date(ref, column)
+            and self._native_scale(ref, column) is None
+        )
 
     def is_date(self, ref: TableRef, column: str) -> bool:
         declared = self.schema.get(ref.table, {}).get(column.lower())
@@ -2372,6 +2431,14 @@ def _record(
             if upper and feature.trunc > label_trunc:
                 offset += feature.trunc  # truncating only the feature side admits later facts
             slack_up = max(lab.up for lab in labels) + feature.down + extra_up
+            sides = (feature, *labels)
+            if (
+                upper
+                and any(r.calendar and r.clock_changes for r in sides)
+                and any(r.clock for r in sides)
+            ):
+                # a day and hours together: the day may be shorter than the hours that stand for it
+                slack_up += _CLOCK_CHANGE
             inexact = False
             if upper and slack_up:
                 inexact = True
@@ -3479,15 +3546,7 @@ def _matured_use(got: Resolved, scope: Scope | None, resolver: _Resolver, after)
 
 def _rows_are_output(scope: Scope, analysis: QueryAnalysis, resolver: _Resolver) -> bool:
     """Do the rows of `scope` become output rows (output scope, seed chain, or only the spine)?"""
-    if id(scope) in analysis.seed_scopes:
-        return True
-    sources = [source for _, source in scope.selected_sources.values()]
-    refs = [resolver.refs.get(id(s)) for s in sources if isinstance(s, exp.Table)]
-    return (
-        bool(sources)
-        and len(refs) == len(sources)
-        and all(r is not None and r.kind == "label" and r.on_spine for r in refs)
-    )
+    return id(scope) in analysis.seed_scopes
 
 
 def _filters_final_rows(column, got: Resolved, scope: Scope, analysis, resolver) -> bool:
@@ -3516,7 +3575,27 @@ def _filters_final_rows(column, got: Resolved, scope: Scope, analysis, resolver)
         return False
     if isinstance(clause, exp.Order):
         return True
+    if _null_supplied(column.table, scope.expression):
+        return False  # NULL rows are kept, so the label decides what the other columns hold
     return _label_only_conjunct(column, clause, scope, resolver)
+
+
+def _null_supplied(alias: str, select: exp.Expression) -> bool:
+    """Is the FROM item `alias` of this SELECT the null-supplying side of an outer join?"""
+    if not isinstance(select, exp.Select):
+        return False
+    joins = select.args.get("joins") or []
+    source = select.args.get("from_")
+    names = [source.this.alias_or_name] if source is not None else []
+    for join in joins:
+        side = str(join.args.get("side") or "").upper()
+        own = join.this.alias_or_name
+        if side in ("LEFT", "FULL") and own.lower() == alias.lower():
+            return True
+        if side in ("RIGHT", "FULL") and alias.lower() in {n.lower() for n in names}:
+            return True
+        names.append(own)
+    return False
 
 
 def _label_only_conjunct(column, clause, scope: Scope, resolver: _Resolver) -> bool:
