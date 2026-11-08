@@ -2153,11 +2153,13 @@ def _rows_passed_on(outputs: list[Scope], resolver: _Resolver) -> set[int]:
 
 def _read_once(source: Scope, resolver: _Resolver) -> bool:
     """Is `source` read by exactly one FROM item in the whole query (a subquery counts)?"""
+    # a CTE is visible to every later CTE and to the query body, which is not a read: only a FROM
+    # or JOIN item that names it is
     readers = 0
     for scope in resolver.scope_by_id.values():
         if id(scope) in resolver.dead:
             continue
-        readers += sum(1 for s in scope.sources.values() if s is source)
+        readers += sum(1 for _, s in scope.selected_sources.values() if s is source)
     return readers == 1
 
 

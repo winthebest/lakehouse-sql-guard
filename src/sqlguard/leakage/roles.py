@@ -118,8 +118,34 @@ class _Trace:
             keeps_first = distinct is not None and distinct.args.get("on")  # DISTINCT ON (..)
             if _bounded(select) or keeps_first or scope.scope_type is not ScopeType.ROOT:
                 self.row_level = True
-        else:
+        elif not (key == "where" and self.presence_test(node, scope, select)):
             self.row_level = True  # where / having / qualify / join / group / from / ...
+
+    def presence_test(self, node: exp.Expression, scope: Scope, select: exp.Select) -> bool:
+        """Is `node` a declared label / metadata column of the final SELECT, tested for NULL in
+        a top-level term of its WHERE? That keeps or drops a row by whether the column has a value
+        (the last rows of a series have no next price), not by what the value is, and the
+        column's own projection is followed on its own."""
+        if scope.scope_type is not ScopeType.ROOT or not isinstance(node, exp.Column):
+            return False
+        test = node.parent
+        if not (
+            isinstance(test, exp.Is) and test.this is node and isinstance(test.expression, exp.Null)
+        ):
+            return False
+        step = test.parent
+        while isinstance(step, exp.Not | exp.Paren | exp.And):
+            step = step.parent
+        if not isinstance(step, exp.Where) or step.parent is not select:
+            return False
+        name = node.name.lower()
+        passes_through = any(
+            isinstance(item.unalias(), exp.Column)
+            and item.unalias().name.lower() == name
+            and item.alias_or_name.lower() == name
+            for item in select.expressions
+        )
+        return passes_through and is_declared_non_feature(self.flow.resolver.spec, name)
 
     def projection(self, scope: Scope, select: exp.Select, item: exp.Expression) -> None:
         index = next(i for i, p in enumerate(select.expressions) if p is item)
