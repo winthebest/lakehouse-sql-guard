@@ -34,6 +34,11 @@ def rules(sql: str) -> set[str]:
         "THEN 1 ELSE 0 END AS f FROM labels l",
         f"{HEAD}, SUM(CASE WHEN EXISTS (SELECT 1 FROM labels l2 WHERE {SAME_ROW} "
         "AND l2.churned = 1) THEN 1 ELSE 0 END) AS f FROM labels l GROUP BY 1, 2, 3",
+        # a window of the same SELECT counts or dates earlier rows by their outcome
+        f"{HEAD}, COUNT(*) OVER (PARTITION BY l.user_id ORDER BY l.label_ts ROWS UNBOUNDED "
+        "PRECEDING) AS n_prior FROM labels l WHERE l.churned = 1",
+        f"{HEAD}, LAG(l.label_ts) OVER (PARTITION BY l.user_id ORDER BY l.label_ts) AS prev_ts "
+        "FROM labels l WHERE l.churned = 1",
         # EXISTS that keeps or drops output rows by the label
         f"{HEAD} FROM labels l WHERE EXISTS (SELECT 1 FROM labels l2 WHERE {SAME_ROW} "
         "AND l2.churned = 1)",

@@ -815,6 +815,7 @@ def _peel(node: exp.Expression, dialect: str = "duckdb") -> _Peeled | None:
         elif isinstance(node, exp.Add | exp.Sub) and _constant(node.expression) is not None:
             amount = _constant(node.expression)
             pending += amount if isinstance(node, exp.Add) else -amount
+            clock = True  # a bare number added to an epoch is seconds, which a day is not
             node = node.this
         else:
             break
@@ -2219,6 +2220,9 @@ def _read_once(source: Scope, resolver: _Resolver) -> bool:
         if id(scope) in resolver.dead:
             continue
         readers += sum(1 for _, s in scope.selected_sources.values() if s is source)
+        readers += sum(
+            1 for name in scope.semi_or_anti_join_tables if scope.sources.get(name) is source
+        )
     return readers == 1
 
 
@@ -3577,6 +3581,11 @@ def _filters_final_rows(column, got: Resolved, scope: Scope, analysis, resolver)
         return True
     if _null_supplied(column.table, scope.expression):
         return False  # NULL rows are kept, so the label decides what the other columns hold
+    if any(
+        _innermost_select(inner) is scope.expression
+        for inner in scope.expression.find_all(exp.Window, exp.AggFunc)
+    ):
+        return False  # a window or aggregate of this SELECT runs on the rows the filter keeps
     return _label_only_conjunct(column, clause, scope, resolver)
 
 

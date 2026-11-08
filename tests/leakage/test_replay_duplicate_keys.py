@@ -112,3 +112,9 @@ def test_the_verdict_stays_open_when_static_analysis_finds_nothing_and_replay_ca
     report = validate(sql, spec, schema=duplicated.schema_for(), catalog=duplicated, replay=True)
     assert report.replay is not None and report.replay.status is ReplayStatus.UNVERIFIABLE
     assert report.verdict == "unverifiable"
+
+
+def test_a_key_the_label_table_lacks_is_unverifiable_and_not_a_crash(unique):
+    sql = f"{HEAD}, LAG(l.churned) OVER ({OVER}) AS prev FROM labels l"
+    result = replay(unique, sql, entity_keys=["user_id", "nonexistent_key"])
+    assert result.status is ReplayStatus.UNVERIFIABLE

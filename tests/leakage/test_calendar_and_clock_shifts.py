@@ -56,6 +56,16 @@ CANCELLING = [
     "l.label_ts - INTERVAL 2 WEEK + INTERVAL 336 HOUR",
 ]
 
+# hours given as seconds of an epoch number, or a day shift applied after a cast to an instant
+EPOCH_AND_CAST = [
+    ("epoch(l.label_ts - INTERVAL 1 DAY) + 86400", "epoch(e.ingested_at)", "epoch(e.event_ts)"),
+    (
+        "CAST(l.label_ts AS TIMESTAMPTZ) - INTERVAL 1 DAY + INTERVAL 24 HOUR",
+        "e.ingested_at",
+        "e.event_ts",
+    ),
+]
+
 
 @pytest.mark.parametrize("bound", CANCELLING)
 def test_a_day_and_hours_that_cancel_on_an_instant_column_are_not_a_strict_bound(bound):
@@ -83,3 +93,19 @@ def test_the_same_arithmetic_on_plain_timestamps_stays_a_bound(bound):
 def test_a_margin_of_more_than_an_hour_survives_the_change_of_clock(bound):
     assert rules(bound) == set()
     assert rules(bound, kind="TIMESTAMP") == set()
+
+
+@pytest.mark.parametrize(("bound", "availability", "event"), EPOCH_AND_CAST)
+def test_hours_written_as_epoch_seconds_or_a_day_after_a_cast_to_an_instant_keep_the_slack(
+    bound, availability, event
+):
+    sql = (
+        "SELECT l.user_id, l.label_ts, l.churned, SUM(e.amount) AS total "
+        "FROM labels l LEFT JOIN events e ON e.user_id = l.user_id "
+        f"AND {availability} < {bound} AND {event} < {bound} GROUP BY 1, 2, 3"
+    )
+    spec = LeakageSpec.from_dict(SPEC)
+    plain = {f.rule_id for f in validate(sql, spec, schema=schema("TIMESTAMP")).findings}
+    instant = {f.rule_id for f in validate(sql, spec, schema=schema("TIMESTAMPTZ")).findings}
+    assert instant != set()
+    assert plain == set() or "CAST" in bound  # a cast to an instant makes a plain column one

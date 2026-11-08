@@ -25,7 +25,7 @@ from sqlglot import exp
 from sqlglot.optimizer.scope import Scope, ScopeType
 
 from sqlguard.core.findings import Finding, Severity
-from sqlguard.leakage.analysis import QueryAnalysis
+from sqlguard.leakage.analysis import QueryAnalysis, _innermost_select
 from sqlguard.leakage.spec import LeakageSpec
 
 
@@ -134,14 +134,23 @@ class _Trace:
         ):
             return False
         step = test.parent
-        while isinstance(step, exp.Not | exp.Paren | exp.And):
+        if isinstance(step, exp.Not):  # `x IS NOT NULL`; a NOT over an AND or OR is not a term
+            step = step.parent
+        while isinstance(step, exp.Paren | exp.And):
             step = step.parent
         if not isinstance(step, exp.Where) or step.parent is not select:
             return False
+        if select.args.get("group") or select.args.get("distinct"):
+            return False
+        if any(
+            _innermost_select(inner) is select for inner in select.find_all(exp.Window, exp.AggFunc)
+        ):
+            return False  # a window or aggregate of this SELECT runs on the rows the test keeps
         name = node.name.lower()
         passes_through = any(
             isinstance(item.unalias(), exp.Column)
             and item.unalias().name.lower() == name
+            and item.unalias().table.lower() == node.table.lower()
             and item.alias_or_name.lower() == name
             for item in select.expressions
         )

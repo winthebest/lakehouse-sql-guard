@@ -94,6 +94,14 @@ def test_a_label_null_filter_is_a_choice_of_output_rows_through_any_number_of_pl
             tail="SELECT user_id, churned FROM labels "
             "WHERE user_id IN (SELECT user_id FROM {last})",
         ),
+        # a semi join reads them to say whether the user has a label row
+        chain(
+            "SELECT * FROM {prev} WHERE churned = 1",
+            "SELECT user_id AS user_id, churned AS churned FROM {prev}",
+            tail="""SELECT a.user_id, a.churned,
+  (SELECT COUNT(*) FROM entities en SEMI JOIN s1 ON s1.user_id = en.user_id
+   WHERE en.user_id = a.user_id) AS ever_churned FROM {last} a""",
+        ),
         # the label feeds a column further down the chain
         chain(FILTER, RENAME, tail="SELECT user_id, churned * 2 AS doubled FROM {last}"),
     ],

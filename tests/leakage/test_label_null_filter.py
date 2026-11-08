@@ -85,6 +85,28 @@ FROM kept k""",
         f"""{CALC}, kept AS (SELECT * FROM calc WHERE next_ret IS NOT NULL)
 SELECT k.symbol, k.day, k.close, k.next_ret, o.close AS other_close
 FROM kept k JOIN prices o ON o.symbol = k.symbol AND o.day = k.day""",
+        # a window of the same SELECT runs after the WHERE, on the rows that have a label
+        """WITH calc AS (SELECT symbol, day, close, volume,
+  CASE WHEN LEAD(close, 5) OVER (PARTITION BY symbol ORDER BY day) > close THEN 1 END AS next_ret
+  FROM prices)
+SELECT symbol, day, close, next_ret,
+  COUNT(*) OVER (PARTITION BY symbol ORDER BY day ROWS UNBOUNDED PRECEDING) AS n_so_far
+FROM calc WHERE next_ret IS NOT NULL""",
+        final(
+            "symbol, day, close, next_ret, LAG(close) OVER (PARTITION BY symbol ORDER BY day) "
+            "AS prev_close",
+            "next_ret IS NOT NULL",
+        ),
+        # an aggregate, DISTINCT or a group of the same SELECT
+        final("symbol, MAX(next_ret) AS next_ret", "next_ret IS NOT NULL") + " GROUP BY symbol",
+        final("DISTINCT symbol, next_ret", "next_ret IS NOT NULL"),
+        # an OR hidden under NOT
+        final(KEEP, "NOT (next_ret IS NULL AND close > 5)"),
+        final(KEEP, "NOT (next_ret IS NOT NULL AND close > 5)"),
+        # the tested column belongs to another FROM item that has a column of the same name
+        f"""{CALC}SELECT c.symbol, c.day, c.close, c.next_ret
+FROM calc c JOIN calc d ON d.symbol = c.symbol AND d.day = c.day - 1
+WHERE d.next_ret IS NOT NULL""",
         # a limit makes the order of the filtered rows matter
         final(KEEP, "next_ret IS NOT NULL") + " ORDER BY next_ret LIMIT 10",
     ],

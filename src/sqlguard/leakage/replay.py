@@ -827,7 +827,13 @@ class Replayer:
             return ReplayResult(
                 ReplayStatus.UNVERIFIABLE, reason=self._time_error, insufficient_evidence=True
             )
-        if (duplicated := self._duplicate_keys()) and self._counts_label_rows(sql):
+        try:
+            duplicated = self._duplicate_keys()
+        except (LookupError, pa.ArrowException) as err:
+            return ReplayResult(
+                ReplayStatus.UNVERIFIABLE, reason=f"the label table's keys cannot be read: {err}"
+            )
+        if duplicated and self._counts_label_rows(sql):
             return ReplayResult(
                 ReplayStatus.UNVERIFIABLE,
                 reason=(
