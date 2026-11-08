@@ -3581,11 +3581,13 @@ def _filters_final_rows(column, got: Resolved, scope: Scope, analysis, resolver)
         return True
     if _null_supplied(column.table, scope.expression):
         return False  # NULL rows are kept, so the label decides what the other columns hold
-    if any(
+    if isinstance(clause, exp.Where) and any(
         _innermost_select(inner) is scope.expression
         for inner in scope.expression.find_all(exp.Window, exp.AggFunc)
     ):
-        return False  # a window or aggregate of this SELECT runs on the rows the filter keeps
+        # a window or aggregate of this SELECT runs on the rows the WHERE keeps (a HAVING or a
+        # QUALIFY comes after them)
+        return False
     return _label_only_conjunct(column, clause, scope, resolver)
 
 
