@@ -1,0 +1,30 @@
+{
+  "dev": true,
+  "judges": "Claude models only; no human raters",
+  "findings": 115,
+  "true": 37,
+  "false": 65,
+  "unsure": 8,
+  "true_not_actionable": 5,
+  "unlabelled": 0,
+  "precision_strict": 0.3217,
+  "precision_loose": 0.3913,
+  "effective_false_positive": 0.6087,
+  "models": 12,
+  "models_with_verdict": 8,
+  "verdict_coverage": 0.6667,
+  "findings_per_model": 9.583,
+  "agreement_all_pairs": {
+    "n": 115,
+    "observed": 0.9304,
+    "kappa": 0.8666,
+    "gwet_ac1": 0.9158
+  },
+  "agreement_this_round": {
+    "n": 52,
+    "observed": 0.9231,
+    "kappa": 0.8395,
+    "gwet_ac1": 0.899
+  },
+  "labelled": 115
+}

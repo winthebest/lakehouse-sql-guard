@@ -181,10 +181,17 @@ adjudication:
     "true":
       definition: >-
         a real leak that reaches the model: the flagged column or table feeds a feature the project's
-        training code uses, and it uses information that was not known at the prediction time
+        training code uses, and it uses information that was not known at the prediction time.
+        Selection on the outcome counts too: a filter that keeps or drops training rows by the value
+        of the label itself (a comparison, a sign, a range or a list of values of the target column)
+        is a leak when the rows it keeps feed training, whether or not the label also reaches a
+        feature column, because the sample is then drawn using the answer. A test only for the
+        presence of a label (`IS NOT NULL`, to drop rows that have no label yet) does not select by
+        its value and is not this
       example: >-
         a training script lists `avg_discount` as a feature, and the model computing it aggregates
-        every promotion with no bound at the cutoff
+        every promotion with no bound at the cutoff; or a price model whose training table keeps only
+        `WHERE price > 0` (and `price` is its target), so the rows were chosen by the value to predict
     true_not_actionable:
       definition: >-
         a real leak in the SQL that does not reach the model, or that nobody would change: the column
@@ -197,7 +204,9 @@ adjudication:
       definition: >-
         no leak: the information was known at the prediction time (a bound exists in a form the
         reviewer verified, or the project enforces it elsewhere and the file:line is cited), or the
-        flagged column is the label or run metadata and is not a feature
+        flagged column is the label or run metadata and is not a feature and no filter chooses
+        training rows by its value (that is `true`, above), or the filter only drops rows that have no
+        label
       example: >-
         a promotions table joined without a bound, but a test in the project fails the build when a
         promotion starts after the churn timestamp, so no later promotion reaches a row
@@ -227,4 +236,11 @@ metrics:
   unit: finding; clustered by project (a cluster bootstrap with seed 42 is reported beside the exact bound)
 
 # Amendments are appended here and committed on their own, each before the work it changes.
-amendments: []
+amendments:
+  - date: "2026-11-08"
+    before: any search or screening of this round is run
+    change: >-
+      adjudication.labels.true gains the sentence on selection by the value of the label, with an
+      example, and adjudication.labels.false is adjusted so that it does not contradict it. The
+      findings of the second development round that this concerns were judged again under the new
+      text, by two blind readers (results/realworld/round2-v4/).
