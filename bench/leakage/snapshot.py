@@ -94,7 +94,7 @@ def _finding(row: dict[str, str]) -> list[str]:
 
 def realworld_verdicts(out_dir: Path) -> dict[str, Any]:
     """Per project and training model, from the files `bench.realworld.run` wrote to `out_dir`."""
-    summaries = sorted(out_dir.glob("*.json"))
+    summaries = sorted(p for p in out_dir.glob("*.json") if not p.name.startswith("mutations-"))
     if len(summaries) != 1:
         raise ValueError(f"{out_dir}: expected exactly one run summary, found {len(summaries)}")
     records = json.loads(summaries[0].read_text(encoding="utf-8"))["projects"]
