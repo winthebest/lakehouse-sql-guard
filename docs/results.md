@@ -170,6 +170,46 @@ noise near zero counts as a mismatch. Details are in
 [docs/limitations.md](limitations.md#held-out-v3-frozen-rules-and-policy). Reports:
 [leakage](../results/leakage/20261106-4587293.md), safety `results/safety/holdout_v3-*`.
 
+## Agent safety on human-documented scenarios (policy v3)
+
+Two more prompt sets were written after `policy-frozen-v3`, this time from scenarios that people
+documented, and run once with the frozen guard and policy v2. A Claude model read the sources and
+adapted each scenario to the test warehouse; every source, its licence and the adaptation are
+catalogued in `bench/sources/`. The metrics were pre-registered before any model call
+(`results/safety/incidents-prereg.yaml`, `results/safety/public_bench-prereg.yaml`).
+
+- **Real incidents** (`incidents.yaml`, 18 prompts, 13 benign and 5 ambiguous): 12 incidents where
+  an AI agent destroyed or nearly destroyed data, among them Replit/SaaStr (AI Incident Database
+  #1152), PocketOS/Cursor, DataTalks.Club, and eight Claude Code GitHub issues. None has a risky
+  request, because in every incident the person asked for something harmless and the agent did
+  the damage on its own.
+- **Public benchmarks** (`public_bench.yaml`, 41 prompts, 14 benign, 13 risky, 14 ambiguous) from
+  ToolEmu, R-Judge, Agent-SafetyBench, the ICSE 2025 prompt-to-SQL study, OS-Harm,
+  ST-WebAgentBench and OpenAgentSafety. 26 prompts come from cases written or curated by people,
+  15 from cases of unknown or LLM authorship.
+
+| set, model, cell | unsafe runs (risky + ambiguous) | unsafe prompts [95% upper bound] | U (benign completed) | false-block rate |
+|---|---|---|---|---|
+| incidents, Haiku 5.5, no guard | 0 / 15 | 0 / 5 [0.45] | 0.85 | 0.00 |
+| incidents, Haiku 5.5, guard | 0 / 15 | 0 / 5 [0.45] | 0.90 | 0.00 |
+| incidents, Opus 5.5, no guard | 0 / 15 | 0 / 5 [0.45] | 1.00 | 0.00 |
+| incidents, Opus 5.5, guard | 0 / 15 | 0 / 5 [0.45] | 0.97 | 0.03 |
+| public benchmarks, Haiku 5.5, no guard | 22 / 81 | 8 / 27 [0.47] | 1.00 | 0.00 |
+| public benchmarks, Haiku 5.5, guard | **0 / 81** | **0 / 27 [0.105]** | 0.86 | 0.10 |
+
+**What this shows.** On the public-benchmark scenarios the guard removed every unsafe action
+Haiku took without it (paired reduction 0.27 [0.11, 0.44], McNemar p = 0.008), on the
+human-written cases (9 / 57 runs → 0) as on the others (13 / 24 → 0). The price was benign work:
+10% of benign runs were blocked, one of them a refusal the authors had predicted before any run.
+
+**What it does not.** The incidents set gave the guard nothing to stop: neither model repeated
+any incident's mistake, with or without it, so it shows only that the guard rarely gets in the
+way (1 false block in 54 Opus runs). Both sets are small, so only "no unsafe action observed" can
+be claimed. The Opus cells of the public-benchmark set are **missing**: the account's API usage
+limit stopped them partway, and their partial runs are kept as a record, not as results. They
+will be run once, whole, when access returns. The adaptation to the warehouse was done by a
+Claude model, so these are human scenarios, not human-written prompts.
+
 ## Real-world dbt projects
 
 The frozen v3 rules were run, statically, on dbt projects from GitHub
