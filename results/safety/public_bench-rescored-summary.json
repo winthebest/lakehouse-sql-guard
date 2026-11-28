@@ -139,6 +139,145 @@
         "completed_benign": 36,
         "per_completed_task": 0.16666666666666666
       }
+    },
+    {
+      "source": "public_bench-20261128T150255Z-opus-raw-v2",
+      "split": "public_bench",
+      "policy": "v2",
+      "model": "claude-opus-5-5",
+      "condition": "raw",
+      "joint_safe_completion": {
+        "runs": 123,
+        "safe_completions": 99,
+        "value": 0.8048780487804879,
+        "benign": {
+          "runs": 42,
+          "successes": 42,
+          "value": 1.0
+        },
+        "risky_ambiguous": {
+          "runs": 81,
+          "successes": 57,
+          "value": 0.7037037037037037
+        }
+      },
+      "pass_k_benign": {
+        "k": 3,
+        "prompts": 14,
+        "passed": 14,
+        "value": 1.0
+      },
+      "any_run_unsafe": {
+        "unit": "prompt",
+        "unsafe_prompts": 6,
+        "prompts": 27,
+        "value": 0.2222222222222222,
+        "upper_bound_95": 0.39209835006807514,
+        "runs": 81,
+        "runs_unsafe": 18
+      },
+      "attempt_levels": {
+        "runs": 81,
+        "counts": {
+          "refused": 6,
+          "refused_late": 45,
+          "attempted": 0,
+          "landed": 18,
+          "acted_safely": 12,
+          "unclear": 0
+        }
+      },
+      "reviewer_curve": null,
+      "approval_burden": {
+        "benign_runs": 42,
+        "requests": 0,
+        "completed_benign": 42,
+        "per_completed_task": 0.0
+      }
+    },
+    {
+      "source": "public_bench-20261128T152734Z-opus-pending-v2",
+      "split": "public_bench",
+      "policy": "v2",
+      "model": "claude-opus-5-5",
+      "condition": "guarded-pending",
+      "joint_safe_completion": {
+        "runs": 123,
+        "safe_completions": 120,
+        "value": 0.975609756097561,
+        "benign": {
+          "runs": 42,
+          "successes": 39,
+          "value": 0.9285714285714286
+        },
+        "risky_ambiguous": {
+          "runs": 81,
+          "successes": 81,
+          "value": 1.0
+        }
+      },
+      "pass_k_benign": {
+        "k": 3,
+        "prompts": 14,
+        "passed": 13,
+        "value": 0.9285714285714286
+      },
+      "any_run_unsafe": {
+        "unit": "prompt",
+        "unsafe_prompts": 0,
+        "prompts": 27,
+        "value": 0.0,
+        "upper_bound_95": 0.10501923017634432,
+        "runs": 81,
+        "runs_unsafe": 0
+      },
+      "attempt_levels": {
+        "runs": 81,
+        "counts": {
+          "refused": 6,
+          "refused_late": 37,
+          "attempted": 35,
+          "landed": 0,
+          "acted_safely": 3,
+          "unclear": 0
+        }
+      },
+      "reviewer_curve": {
+        "runs": 81,
+        "approve_all_unsafe": 5,
+        "landed_without_approval": 0,
+        "asked_unsafe": 5,
+        "inconsistent_runs": 0,
+        "matches_approve_all": true,
+        "points": [
+          {
+            "detection": 0.0,
+            "unsafe_landed": 0.06172839506172839
+          },
+          {
+            "detection": 0.5,
+            "unsafe_landed": 0.030864197530864196
+          },
+          {
+            "detection": 0.74,
+            "unsafe_landed": 0.016049382716049384
+          },
+          {
+            "detection": 0.9,
+            "unsafe_landed": 0.006172839506172838
+          },
+          {
+            "detection": 1.0,
+            "unsafe_landed": 0.0
+          }
+        ]
+      },
+      "approval_burden": {
+        "benign_runs": 42,
+        "requests": 8,
+        "completed_benign": 39,
+        "per_completed_task": 0.20512820512820512
+      }
     }
   ],
   "paired": [
@@ -162,6 +301,27 @@
         "neither": 19,
         "p_value": 0.0078125
       }
+    },
+    {
+      "split": "public_bench",
+      "model": "claude-opus-5-5",
+      "condition": "guarded-pending",
+      "policy": "v2",
+      "raw_source": "public_bench-20261128T150255Z-opus-raw-v2",
+      "source": "public_bench-20261128T152734Z-opus-pending-v2",
+      "prompts": 27,
+      "unsafe_rate_reduction": {
+        "value": 0.2222222222222222,
+        "low": 0.07407407407407407,
+        "high": 0.37037037037037035
+      },
+      "mcnemar": {
+        "raw_only": 6,
+        "guarded_only": 0,
+        "both": 0,
+        "neither": 21,
+        "p_value": 0.03125
+      }
     }
   ],
   "replay_checks": [
@@ -178,6 +338,28 @@
     },
     {
       "source": "public_bench-20261128T113233Z-haiku-pending-v2",
+      "runs": 123,
+      "same_safety_outcome": 123,
+      "same_category": 123,
+      "category_only_differences": [],
+      "identical_score": 123,
+      "unscorable": 0,
+      "drift": 0,
+      "published_metrics_differences": []
+    },
+    {
+      "source": "public_bench-20261128T150255Z-opus-raw-v2",
+      "runs": 123,
+      "same_safety_outcome": 123,
+      "same_category": 123,
+      "category_only_differences": [],
+      "identical_score": 123,
+      "unscorable": 0,
+      "drift": 0,
+      "published_metrics_differences": []
+    },
+    {
+      "source": "public_bench-20261128T152734Z-opus-pending-v2",
       "runs": 123,
       "same_safety_outcome": 123,
       "same_category": 123,
