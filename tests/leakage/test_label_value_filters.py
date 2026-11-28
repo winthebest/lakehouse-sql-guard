@@ -223,15 +223,6 @@ def test_a_label_value_filter_is_a_leak_however_the_label_is_reached(query):
     assert "L6" in rules(query)
 
 
-def test_a_cast_that_nulls_values_in_spark_is_not_a_plain_passthrough():
-    query = (
-        "WITH k AS (SELECT user_id, label_ts, CAST(churned AS TINYINT) AS churned FROM labels) "
-        "SELECT user_id, label_ts, churned FROM k WHERE churned IS NOT NULL"
-    )
-    assert "L6" in rules(query, dialect="spark")
-    assert rules(query) == set()
-
-
 @pytest.mark.parametrize(
     "query",
     [

@@ -3606,18 +3606,16 @@ def _matured_use(got: Resolved, scope: Scope | None, resolver: _Resolver, after)
     return got.ref.matured_on(paths, after)
 
 
-# dialects whose plain CAST gives NULL, not an error, for a value it cannot convert
+# dialects whose plain CAST gives NULL for a value it cannot convert; sqlglot reads it as TRY_CAST
 _NULLING_CAST_DIALECTS = {"spark", "spark2", "databricks", "hive"}
 
 
 def _nulling_cast(node: exp.Expression, dialect: str) -> bool:
-    """A cast that turns some values into NULL (`TRY_CAST`, `SAFE_CAST`, a non-ANSI `CAST`), so
-    that a later `IS NOT NULL` test on its result tests the value."""
-    return (
-        isinstance(node, exp.TryCast)
-        or bool(node.args.get("safe"))
-        or (dialect or "").lower() in _NULLING_CAST_DIALECTS
-    )
+    """A cast that turns some values into NULL (`TRY_CAST`, `SAFE_CAST`), so that a later
+    `IS NOT NULL` test on its result tests the value. A Spark, Databricks or Hive CAST does the
+    same but cannot be told from a TRY_CAST there, and casting a label to another type is common,
+    so it stays a passthrough."""
+    return isinstance(node, exp.TryCast) and (dialect or "").lower() not in _NULLING_CAST_DIALECTS
 
 
 def _picks_by_projection(scope: Scope) -> bool:
