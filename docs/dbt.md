@@ -33,10 +33,68 @@ models:
     config: {meta: {leakage: {role: training_set}}}
 ```
 
-`entity_keys`, `prediction_ts`, `label_columns`, `boundary` and `label_known_after` may be set on
-the training model (it wins) or on the label spine. `outcome_columns: [col]` on a table marks facts
-known only after the outcome. A table that declares nothing is unclassified and the model is
-unverifiable. Unknown roles are an error.
+`entity_keys`, `prediction_ts`, `label_columns`, `output_roles`, `boundary` and
+`label_known_after` may be set on the training model (it wins) or on the label spine.
+`outcome_columns: [col]` on a table marks those columns as known only after the outcome; on a
+table that also holds other classified data only the listed columns are flagged. A table that
+declares nothing is unclassified and the model is unverifiable. Unknown roles are an error.
+
+### Keys that describe a table
+
+These go in the `meta.leakage` of the source, seed, snapshot or model that is read as a physical
+table. Each is the dbt spelling of a [spec field](spec.md#optional-fields) and means the same.
+
+| key | on | meaning |
+|---|---|---|
+| `role` | any | `label_spine`, `static` or `training_set` |
+| `time_column`, `availability_column`, `max_ingest_delay` | a temporal table | event time, load time, longest delay between them. The last two need `time_column` |
+| `time_unit` | a temporal table | `seconds`, `milliseconds` or `microseconds`: the unit of an integer `time_column` (needs `time_column`) |
+| `validity_end_column` | a temporal table | the column that holds when a row's validity ended (an SCD2 `valid_to`), as the time the row was closed; never a scheduled future end. An upper bound on it counts as a time bound. Needs `time_column`, and may not be the time or availability column |
+| `unique_keys` | any | `[id]` or `[[a, b], [c]]`: columns whose values never repeat. Declare only what the data guarantees |
+| `outcome_columns` | any | columns known only after the outcome |
+| `iceberg_table` | any | the catalog table the relation is, when it is not `<schema>.<identifier>` |
+
+```yaml
+sources:
+  - name: raw
+    tables:
+      - name: interactions            # label table that is also the event history
+        config:
+          meta:
+            leakage:
+              role: label_spine
+              entity_keys: [user_id]  # [] for a single series
+              prediction_ts: ts
+              time_column: ts         # makes the label table temporal too
+              time_unit: milliseconds # an integer time column: seconds | milliseconds | microseconds
+              label_known_after: 0    # labels are final when the row is stamped
+              unique_keys: [interaction_id]
+      - name: plans
+        config:
+          meta:
+            leakage: {time_column: valid_from, availability_column: loaded_at,
+                      validity_end_column: valid_to}
+models:
+  - name: training_set
+    config:
+      meta:
+        leakage:
+          role: training_set
+          output_roles:               # cite the docs line for each column in a comment
+            label: [churned]          # derived label columns (no label_columns needed)
+            metadata: [dbt_updated_at, model_built_at]
+            # features: [..]          # optional: the complete feature list
+```
+
+- `output_roles` is read from the training model first, then from the label spine, as one value
+  (the roles of the two are not merged). It says which output columns are labels, run metadata, or
+  the only features; findings that reach only those are shown as INFO and not scored (see
+  [output roles](spec.md#output-roles)). Declare a role only for a column the project documents,
+  and cite the line.
+- `time_unit` and `validity_end_column` need `time_column` on the same table, or the spec is an
+  error.
+- `entity_keys: []` and `label_known_after: 0` are declarations, not "unset". A label spine with a
+  `time_column` is the label table and also its own event history.
 
 ## Compile, then check
 
@@ -61,7 +119,11 @@ In CI, see [examples/github-action-dbt.yml](../examples/github-action-dbt.yml). 
 `--spec leakage.yml` (a leakage spec file) is merged over the meta and wins, with a warning for
 each value it changes and for each key that can relax a rule (`boundary` other than strict,
 `max_ingest_delay`, `label_known_after`, availability columns, static tables, the label table,
-`relations`). `--replay --catalog NAME` replays the physical tables (sources); materialized models
+`relations`, `output_roles`, `validity_end_columns`, `unique_keys`). The warning names the
+key and the value (`--spec sets output_roles[label] = churned (the dbt meta does not); this can
+relax a rule`); every column the file adds to a role is warned about, even when the meta sets
+nothing there, and a `--spec` `output_roles` replaces the meta value as a whole. `time_units` is a
+fact about the data and does not warn unless it changes a value the meta set. `--replay --catalog NAME` replays the physical tables (sources); materialized models
 have no Iceberg history, so only declare label spine, static or temporal models that are Iceberg
 tables if you want them replayed. dbt's database and schema become the relations map
 (`db.raw.orders` -> `raw.orders`); set `iceberg_table` in a source's meta, or `relations` in

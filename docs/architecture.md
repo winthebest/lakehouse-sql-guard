@@ -73,7 +73,7 @@ reused twice must be bounded at each use. Window functions that look ahead (`LEA
 | L3 | Aggregates (or window-aggregates) a temporal table with no upper bound. |
 | L4 | Bounded by event time only while the table declares ingestion time: late rows may leak. A hint, weighted below the threshold. |
 | L5 | Boundary errors: inclusive `<=` at t (unless the spec says `boundary: inclusive`), a forward shift under a day, or mixed tz-aware/naive comparison. |
-| L6 | Features derived from the label or from outcome tables (lineage, predicates, expressions). Labels the spec declares final (`label_known_after`) may be aggregated. |
+| L6 | Features derived from the label or from outcome tables (lineage, predicates, expressions), and filters that keep or drop training rows by the label's value, at any scope (a test only for whether the label exists, `IS [NOT] NULL`, is not one). Labels the spec declares final (`label_known_after`) may be aggregated. |
 | L7 | Reads the wall clock (`now()`, `current_date`, ...) in a feature. A filter that only chooses which spine rows to train on is exempt. Replay cannot see it. |
 
 **Replay** (`replay.py`). For a sample of prediction timestamps (half the busiest ones,
