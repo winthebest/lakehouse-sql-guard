@@ -46,7 +46,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlglot import errors as sqlglot_errors
 from sqlglot import exp
-from sqlglot.optimizer.scope import Scope, traverse_scope
+from sqlglot.optimizer.scope import Scope, ScopeType, traverse_scope
 
 from sqlguard.core.lineage import Schema, qualify_statement
 from sqlguard.core.parsing import parse_single
@@ -340,7 +340,7 @@ class TableRef:
 
 @dataclass(frozen=True)
 class LabelUse:
-    """A label column used somewhere other than a passthrough or a final-row filter."""
+    """A label column used somewhere other than a passthrough, an order or a presence test."""
 
     ref: TableRef
     column: str
@@ -3025,11 +3025,12 @@ def _ancestors(node: exp.Expression, stop: exp.Expression | None) -> Iterator[ex
 
 
 def _label_uses(analysis: QueryAnalysis, resolver: _Resolver):
-    """Label columns used to compute anything, filter a subquery, or partition a window.
+    """Label columns used to compute anything, filter by their value, or partition a window.
 
-    Passing a label through (possibly cast, parenthesized, or defaulted with a literal) and
-    filtering or grouping the output rows by it are not uses: the output-column lineage check
-    still catches a label that reaches a feature.
+    Passing a label through (possibly cast, parenthesized, or defaulted with a literal), grouping
+    by it, ordering by it, and dropping the rows that have no label (`IS [NOT] NULL` in the output
+    rows' WHERE) are not uses: the output-column lineage check still catches a label that reaches
+    a feature. A filter on the label's value is a use wherever it sits.
     """
     spec = analysis.spec
     uses = []
@@ -3038,6 +3039,8 @@ def _label_uses(analysis: QueryAnalysis, resolver: _Resolver):
     for column in analysis.qualified.find_all(exp.Column):
         scope = resolver.scope_of(column)
         got = resolver.resolve(column, scope)
+        if got is None and scope is not None:
+            got = _ordered_output_column(column, scope, resolver)
         if not got or got.ref.kind != "label" or got.column not in spec.label_columns:
             continue
         if _matured_use(got, scope, resolver, spec.label_known_after):
@@ -3548,17 +3551,30 @@ def _matured_use(got: Resolved, scope: Scope | None, resolver: _Resolver, after)
     return got.ref.matured_on(paths, after)
 
 
+def _ordered_output_column(column: exp.Column, scope: Scope, resolver: _Resolver):
+    """The physical column behind `ORDER BY name` when `name` is an output column of the SELECT
+    (an ORDER BY may name a projection, which the qualified tree leaves unqualified)."""
+    order = column.find_ancestor(exp.Order)
+    if column.table or order is None or order.parent is not scope.expression:
+        return None
+    if any(isinstance(a, exp.Window | exp.Subquery) for a in _ancestors(column, order)):
+        return None
+    return resolver.through(scope, column.name)
+
+
 def _rows_are_output(scope: Scope, analysis: QueryAnalysis, resolver: _Resolver) -> bool:
     """Do the rows of `scope` become output rows (output scope, seed chain, or only the spine)?"""
     return id(scope) in analysis.seed_scopes
 
 
 def _filters_final_rows(column, got: Resolved, scope: Scope, analysis, resolver) -> bool:
-    """Is a spine label `column` only grouping, ordering, or selecting the output rows?
+    """Is a spine label `column` only grouping, ordering, or dropping the rows that have no label?
 
-    Grouping by it is harmless wherever it happens. Ordering, and filtering by a predicate that
-    reads nothing but spine label columns, are accepted in scopes whose rows are the output
-    rows. A predicate that mixes the label with a feature column selects feature rows by outcome.
+    Grouping by it is harmless wherever it happens. Ordering, and a test for whether the label
+    exists (`IS [NOT] NULL`), are accepted in scopes whose rows are the output rows. Any other
+    filter that reads the label (a comparison, a sign, a list or range of values, a bare boolean
+    label, a function of it) keeps or drops training rows by the answer, at every scope; so does
+    an ordering that a LIMIT, an OFFSET or `DISTINCT ON` turns into a choice of rows.
     """
     ancestors = list(_ancestors(column, scope.expression))
     if any(isinstance(a, exp.Window | exp.Subquery) for a in ancestors) or not got.ref.on_spine:
@@ -3578,7 +3594,7 @@ def _filters_final_rows(column, got: Resolved, scope: Scope, analysis, resolver)
     if not _rows_are_output(scope, analysis, resolver):
         return False
     if isinstance(clause, exp.Order):
-        return True
+        return not _order_picks_rows(scope)
     if _null_supplied(column.table, scope.expression):
         return False  # NULL rows are kept, so the label decides what the other columns hold
     if isinstance(clause, exp.Where) and any(
@@ -3588,7 +3604,22 @@ def _filters_final_rows(column, got: Resolved, scope: Scope, analysis, resolver)
         # a window or aggregate of this SELECT runs on the rows the WHERE keeps (a HAVING or a
         # QUALIFY comes after them)
         return False
-    return _label_only_conjunct(column, clause, scope, resolver)
+    return _presence_term(column, clause, scope, resolver)
+
+
+def _order_picks_rows(scope: Scope) -> bool:
+    """Does the ORDER BY of this scope decide which rows exist, not only the order they come in?
+
+    A LIMIT, an OFFSET or `DISTINCT ON` keeps the first rows of the order. A CTE or derived table
+    has no row limit of its own, but a later scope may cut what it holds, so its order counts."""
+    select = scope.expression
+    distinct = select.args.get("distinct")
+    return bool(
+        select.args.get("limit")
+        or select.args.get("offset")
+        or (distinct is not None and distinct.args.get("on"))
+        or scope.scope_type is not ScopeType.ROOT
+    )
 
 
 def _null_supplied(alias: str, select: exp.Expression) -> bool:
@@ -3609,22 +3640,40 @@ def _null_supplied(alias: str, select: exp.Expression) -> bool:
     return False
 
 
-def _label_only_conjunct(column, clause, scope: Scope, resolver: _Resolver) -> bool:
-    """Does the top-level AND-ed term holding `column` read only spine label columns?"""
+def _presence_term(column, clause, scope: Scope, resolver: _Resolver) -> bool:
+    """Does the top-level AND-ed term holding `column` only test whether spine label columns exist?
+
+    `label IS NULL`, `NOT label IS NULL` and AND/OR/NOT combinations of those keep a row by
+    whether the label has a value, not by what it is. Anything else in the term (a comparison, a
+    function, a bare boolean label, another table's column, a subquery) selects by value or mixes
+    the label with a feature.
+    """
     chain = [column]
     while chain[-1].parent is not clause and chain[-1].parent is not None:
         chain.append(chain[-1].parent)
     index = len(chain) - 1
     while index > 0 and isinstance(chain[index], exp.And | exp.Paren):
         index -= 1
-    term = chain[index]
-    if term.find(exp.Select) is not None:
+    if not _only_presence_tests(chain[index]):
         return False
-    for other in term.find_all(exp.Column):
+    for other in chain[index].find_all(exp.Column):
         got = resolver.resolve(other, scope)
         if got is None or got.ref.kind != "label" or not got.ref.on_spine:
             return False
     return True
+
+
+def _only_presence_tests(term: exp.Expression) -> bool:
+    """A boolean tree of `column IS [NOT] NULL` tests and nothing else."""
+    if isinstance(term, exp.Paren | exp.Not):
+        return _only_presence_tests(term.this)
+    if isinstance(term, exp.And | exp.Or):
+        return _only_presence_tests(term.left) and _only_presence_tests(term.right)
+    return (
+        isinstance(term, exp.Is)
+        and isinstance(term.this, exp.Column)
+        and isinstance(term.expression, exp.Null)
+    )
 
 
 _WHOLE_PARTITION = (exp.Ntile, exp.CumeDist, exp.PercentRank)

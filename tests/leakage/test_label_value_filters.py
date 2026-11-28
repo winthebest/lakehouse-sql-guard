@@ -1,0 +1,184 @@
+"""A filter that keeps or drops training rows by the value of the label draws the sample using the
+answer, wherever it sits: in the final SELECT's WHERE, HAVING or QUALIFY, in a join condition, in a
+staging step or in a UNION branch. Selection by whether a label exists (`IS [NOT] NULL`, to drop
+rows that have no label yet) does not look at the value and stays accepted.
+
+Each leaky shape has a clean twin with the same syntax that tests presence, filters another
+column, or only lists the label."""
+
+import pytest
+
+from sqlguard.core.findings import Severity
+from sqlguard.leakage.spec import LeakageSpec
+from sqlguard.leakage.validator import static_findings
+
+from .conftest import SCHEMA, SPEC
+
+HEAD = "SELECT user_id, label_ts, churned FROM labels"
+JOINED = (
+    "SELECT l.user_id, l.label_ts, l.churned, en.country "
+    "FROM labels l JOIN entities en ON en.user_id = l.user_id"
+)
+
+
+def findings(sql: str, **overrides):
+    return static_findings(sql, LeakageSpec.from_dict({**SPEC, **overrides}), SCHEMA)
+
+
+def rules(sql: str, **overrides) -> set[str]:
+    return {f.rule_id for f in findings(sql, **overrides)}
+
+
+@pytest.mark.parametrize(
+    "where",
+    [
+        "churned = 1",
+        "churned > 0",
+        "churned <> 0",
+        "churned IN (0, 1)",
+        "churned BETWEEN 0 AND 5",
+        "churned",
+        "NOT churned = 0",
+        "COALESCE(churned, 0) = 1",
+        "CAST(churned AS INT) = 1",
+        "churned IS NOT NULL AND churned = 1",
+        "churned IS NULL OR churned = 1",
+        "churned = 1 AND user_id > 0",
+        "user_id > 0 AND churned = 1",
+        "(churned > 0)",
+        "churned IS NOT DISTINCT FROM 1",
+    ],
+)
+def test_a_value_test_on_the_label_in_the_final_where_is_a_leak(where):
+    assert "L6" in rules(f"{HEAD} WHERE {where}")
+
+
+def test_a_value_test_on_the_label_in_a_joined_final_where_is_a_leak():
+    assert "L6" in rules(f"{JOINED} WHERE l.churned = 1")
+    assert "L6" in rules(f"{JOINED} WHERE en.country = 'US' AND l.churned > 0")
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        f"{HEAD} GROUP BY 1, 2, 3 HAVING churned = 1",
+        f"{HEAD} QUALIFY churned = 1",
+        f"{HEAD} QUALIFY churned IS NOT NULL AND churned = 1",
+    ],
+)
+def test_a_value_test_on_the_label_in_the_final_having_or_qualify_is_a_leak(query):
+    assert "L6" in rules(query)
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        f"{JOINED} AND l.churned = 1",
+        f"{JOINED} AND l.churned > 0",
+        "SELECT l.user_id, l.label_ts, l.churned, en.country FROM labels l "
+        "LEFT JOIN entities en ON en.user_id = l.user_id AND l.churned = 1",
+    ],
+)
+def test_a_value_test_on_the_label_in_a_join_condition_is_a_leak(query):
+    assert "L6" in rules(query)
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        f"WITH kept AS (SELECT * FROM labels WHERE churned = 1) {HEAD.replace('labels', 'kept')}",
+        "WITH kept AS (SELECT * FROM labels WHERE churned > 0), "
+        "again AS (SELECT user_id, label_ts, churned FROM kept) "
+        "SELECT user_id, label_ts, churned FROM again",
+        f"SELECT * FROM ({HEAD} WHERE churned = 1) AS kept",
+        f"{HEAD} WHERE churned = 1 UNION ALL {HEAD} WHERE churned = 0",
+        f"{HEAD} WHERE churned IS NOT NULL UNION ALL {HEAD} WHERE churned = 0",
+        # a value test in the branch of a set operation that removes rows
+        f"{HEAD} EXCEPT {HEAD} WHERE churned = 1",
+    ],
+)
+def test_a_value_test_on_the_label_in_a_staging_step_or_branch_is_a_leak(query):
+    assert "L6" in rules(query)
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        f"{HEAD} ORDER BY churned DESC LIMIT 100",
+        f"{HEAD} ORDER BY churned LIMIT 100 OFFSET 10",
+        f"{HEAD} ORDER BY churned DESC FETCH FIRST 100 ROWS ONLY",
+        "SELECT DISTINCT ON (user_id) user_id, label_ts, churned FROM labels "
+        "ORDER BY user_id, churned DESC",
+        f"WITH ranked AS ({HEAD} ORDER BY churned DESC) SELECT * FROM ranked LIMIT 100",
+        f"SELECT user_id, label_ts, churned FROM ({HEAD} ORDER BY churned DESC) AS t LIMIT 100",
+    ],
+)
+def test_keeping_the_rows_with_the_largest_or_smallest_label_is_a_selection_by_value(query):
+    assert "L6" in rules(query)
+
+
+@pytest.mark.parametrize(
+    "where",
+    [
+        "churned IS NOT NULL",
+        "churned IS NULL",
+        "NOT churned IS NULL",
+        "NOT (churned IS NULL)",
+        "(churned IS NOT NULL)",
+        "churned IS NOT NULL AND user_id > 0",
+        "user_id > 0 AND (churned IS NOT NULL)",
+        "churned IS NULL OR user_id IS NULL",
+        "label_ts > TIMESTAMP '2024-01-01' AND churned IS NOT NULL",
+    ],
+)
+def test_a_presence_test_on_the_label_in_the_final_where_stays_clean(where):
+    assert rules(f"{HEAD} WHERE {where}") == set()
+    qualified = where.replace("churned", "l.churned").replace("user_id", "l.user_id")
+    assert rules(f"{JOINED} WHERE {qualified}") == set()
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        f"{HEAD} GROUP BY 1, 2, 3 HAVING churned IS NOT NULL",
+        f"{HEAD} QUALIFY churned IS NOT NULL",
+        f"{HEAD} WHERE user_id = 3",
+        f"{HEAD} WHERE label_ts > TIMESTAMP '2024-01-01'",
+        f"{HEAD} ORDER BY churned",
+        f"{HEAD} ORDER BY churned DESC, user_id",
+        f"{HEAD} ORDER BY label_ts DESC LIMIT 100",
+        f"{HEAD} GROUP BY 1, 2, 3",
+        f"{JOINED} WHERE en.country = 'US'",
+        f"{JOINED}",
+        "WITH kept AS (SELECT * FROM labels WHERE churned IS NOT NULL) "
+        "SELECT user_id, label_ts, churned FROM kept",
+    ],
+)
+def test_the_label_only_listed_ordered_or_tested_for_presence_stays_clean(query):
+    assert rules(query) == set()
+
+
+def test_a_label_that_is_only_in_the_select_list_is_unchanged():
+    assert rules(HEAD) == set()
+    cast = "SELECT user_id, label_ts, CAST(churned AS BIGINT) AS churned FROM labels"
+    assert rules(cast) == set()
+
+
+def test_a_label_value_filter_stays_scored_when_the_spec_declares_output_roles():
+    roles = {"output_roles": {"label": ["churned"], "metadata": []}}
+    found = findings(f"{HEAD} WHERE churned = 1", **roles)
+    (use,) = [f for f in found if f.rule_id == "L6"]
+    assert use.severity is not Severity.INFO
+    assert not use.evidence.get("non_feature_only")
+    both = findings(f"{HEAD} WHERE churned IS NOT NULL AND churned > 0", **roles)
+    assert any(f.rule_id == "L6" and f.severity is not Severity.INFO for f in both)
+
+
+def test_a_presence_test_stays_clean_when_the_spec_declares_output_roles():
+    roles = {"output_roles": {"label": ["churned"], "metadata": []}}
+    assert rules(f"{HEAD} WHERE churned IS NOT NULL", **roles) == set()
+
+
+def test_a_value_filter_on_a_label_the_spec_does_not_list_is_not_a_label_filter():
+    # only the label table's listed label columns are the target
+    assert rules(f"{HEAD} WHERE user_id > 0", label_columns=["churned"]) == set()
