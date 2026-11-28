@@ -3049,6 +3049,15 @@ def _label_uses(analysis: QueryAnalysis, resolver: _Resolver):
         got = resolver.resolve(column, scope)
         if got is None and scope is not None:
             got = _ordered_output_column(column, scope, resolver)
+        if got is None and scope is not None:  # a column that several set-operation branches feed
+            got = next(
+                (
+                    g
+                    for g in resolver.resolve_all(column, scope) or []
+                    if g.ref.kind == "label" and g.column in spec.label_columns
+                ),
+                None,
+            )
         if not got or got.ref.kind != "label" or got.column not in spec.label_columns:
             continue
         if _matured_use(got, scope, resolver, spec.label_known_after):
@@ -3069,44 +3078,95 @@ def _label_uses(analysis: QueryAnalysis, resolver: _Resolver):
         projecting = parent if isinstance(parent, exp.Select) else None
         if isinstance(parent, exp.Alias) and isinstance(parent.parent, exp.Select):
             projecting = parent.parent
-        if projecting is not None and scope is not None and not _picks_by_projection(scope):
-            continue  # passthrough projection
+        if projecting is not None and scope is not None:
+            item = parent if isinstance(parent, exp.Alias) else node
+            index = next((i for i, e in enumerate(projecting.expressions) if e is item), None)
+            if not _picks_by_projection(scope, index):
+                continue  # passthrough projection
         if scope is not None and _filters_final_rows(column, got, scope, analysis, resolver):
             continue
         uses.append(
             LabelUse(got.ref, got.column, (column.parent or column).sql(spec.dialect), column)
         )
-    return uses + _row_pattern_reads(analysis)
+    return uses + _row_pattern_reads(analysis, resolver)
 
 
-def _row_pattern_reads(analysis: QueryAnalysis) -> list[LabelUse]:
-    """Reads of the spine's label that name no column: `COLUMNS(...)` or the row as one value
-    (`to_json(l)`, `(l).churned`) in a clause that keeps or drops rows."""
+def _row_pattern_reads(analysis: QueryAnalysis, resolver: _Resolver) -> list[LabelUse]:
+    """Reads of the label that name no column: `COLUMNS(...)`, or the row of the label table (or of
+    a CTE or derived table that carries the label) as one value (`to_json(l)`, `(l).churned`).
+
+    Listed in the SELECT as they are, they pass the label on like a column. Anywhere else (a
+    filter, an order, a computation that something reads) they read its value."""
     spec = analysis.spec
     if not spec.label_columns:
         return []
     uses = []
-    for ref in analysis.refs:
-        select = ref.scope.expression
-        if ref.kind != "label" or not ref.on_spine or not isinstance(select, exp.Select):
+    names = {c.lower() for c in spec.label_columns}
+    for scope in resolver.scope_by_id.values():
+        select = scope.expression
+        if id(scope) in resolver.dead or not isinstance(select, exp.Select):
             continue
-        clauses = [select.args.get(key) for key in ("where", "having", "qualify")]
-        clauses += [join.args.get("on") for join in select.args.get("joins") or []]
-        for clause in filter(None, clauses):
-            for node in clause.find_all(exp.Columns, exp.Column, exp.TableColumn):
-                if (
-                    isinstance(node, exp.Columns)
-                    or (
-                        isinstance(node, exp.TableColumn) and node.name.lower() == ref.alias.lower()
-                    )
-                    or (
-                        isinstance(node, exp.Column)
-                        and not node.table
-                        and node.name.lower() == ref.alias.lower()
-                    )
-                ):
+        for node in select.find_all(exp.Columns, exp.Column, exp.TableColumn):
+            if resolver.scope_of(node) is not scope:
+                continue
+            if isinstance(node, exp.Columns):
+                hit = _columns_may_match(node, names, analysis)
+            elif isinstance(node, exp.TableColumn) or not node.table:
+                hit = _whole_row_carries_label(node, scope, analysis, resolver)
+            else:
+                continue
+            if hit and not _listed_as_is(node, select):
+                ref = next((r for r in analysis.refs if r.kind == "label"), None)
+                if ref is not None:
                     uses.append(LabelUse(ref, spec.label_columns[0], node.sql(spec.dialect), node))
     return uses
+
+
+def _listed_as_is(node: exp.Expression, select: exp.Select) -> bool:
+    """Is `node` a projection of `select` on its own (`SELECT COLUMNS('a.*')`, `SELECT l`)?"""
+    item = node.parent if isinstance(node.parent, exp.Alias) else node
+    return item.parent is select and item in select.expressions
+
+
+def _columns_may_match(node: exp.Columns, labels: set[str], analysis: QueryAnalysis) -> bool:
+    """Can `COLUMNS(...)` pick a column that carries the label? A pattern that is not a plain
+    string (a star, a lambda) may; a regular expression does when it matches a label column or
+    any name the query gives a column."""
+    pattern = node.this
+    if not (isinstance(pattern, exp.Literal) and pattern.is_string):
+        return True
+    try:
+        regex = re.compile(pattern.name)
+    except re.error:
+        return True
+    given = set(labels)  # grow with every name an expression of one of them is given
+    for _ in range(4):
+        given |= {
+            a.alias_or_name.lower()
+            for a in analysis.qualified.find_all(exp.Alias)
+            if any(c.name.lower() in given for c in a.this.find_all(exp.Column))
+        }
+    return any(regex.search(name) for name in given)
+
+
+def _whole_row_carries_label(
+    node: exp.Expression, scope: Scope, analysis: QueryAnalysis, resolver: _Resolver
+) -> bool:
+    """Does `node` (a bare table name read as a value) stand for a row that holds the label?"""
+    alias = (node.name if isinstance(node, exp.TableColumn) else node.name).lower()
+    source = next((src for name, src in scope.sources.items() if name.lower() == alias), None)
+    if isinstance(source, Scope):
+        select = source.expression
+        names = [p.alias_or_name for p in select.selects] if hasattr(select, "selects") else []
+        return any(_carries_label(source, name, analysis, resolver) for name in names)
+    if isinstance(source, exp.Table):
+        return any(r.kind == "label" and r.on_spine and r.node is source for r in analysis.refs)
+    return False
+
+
+def _carries_label(scope: Scope, name: str, analysis: QueryAnalysis, resolver: _Resolver) -> bool:
+    got = _output_column_origin(scope, name, resolver)
+    return got is not None and got.ref.kind == "label" and got.column in analysis.spec.label_columns
 
 
 class _PastWindows:
@@ -3606,38 +3666,60 @@ def _matured_use(got: Resolved, scope: Scope | None, resolver: _Resolver, after)
     return got.ref.matured_on(paths, after)
 
 
-# dialects whose plain CAST gives NULL for a value it cannot convert; sqlglot reads it as TRY_CAST
-_NULLING_CAST_DIALECTS = {"spark", "spark2", "databricks", "hive"}
+# dialects where sqlglot reads a plain CAST as a try-cast (marked `safe` only when written TRY_CAST)
+_NULLING_CAST_DIALECTS = {"spark", "spark2", "hive"}
 
 
 def _nulling_cast(node: exp.Expression, dialect: str) -> bool:
     """A cast that turns some values into NULL (`TRY_CAST`, `SAFE_CAST`), so that a later
-    `IS NOT NULL` test on its result tests the value. A Spark, Databricks or Hive CAST does the
-    same but cannot be told from a TRY_CAST there, and casting a label to another type is common,
-    so it stays a passthrough."""
-    return isinstance(node, exp.TryCast) and (dialect or "").lower() not in _NULLING_CAST_DIALECTS
+    `IS NOT NULL` test on its result tests the value. On Spark and Hive a plain CAST gives NULL
+    too but reads the same as a try-cast, except that an explicit one is marked safe; the plain
+    one stays a passthrough, as casting a label to another type is common there."""
+    if not isinstance(node, exp.TryCast):
+        return False
+    return bool(node.args.get("safe")) or (dialect or "").lower() not in _NULLING_CAST_DIALECTS
 
 
-def _picks_by_projection(scope: Scope) -> bool:
+def _picks_by_projection(scope: Scope, index: int | None = None) -> bool:
     """Does listing a label column in this SELECT do more than pass it to the output?
 
     In a subquery or a lateral (the label of the row the outer query is on, read through a scalar
-    subquery, an EXISTS or a lateral) it becomes a value other expressions compare. With
-    `ORDER BY ALL` and a limit, every column listed, the label too, picks the rows kept.
+    subquery or a lateral) it becomes a value other expressions compare; what an EXISTS lists is
+    never read. With `ORDER BY ALL` and a limit on this SELECT or the set operation it belongs to,
+    every column listed, the label too, picks the rows kept. A set operation that keeps only the
+    rows two branches share or the first branch lacks (`INTERSECT`, `EXCEPT`) compares the column
+    with what the other branch lists in its place: a constant there selects by value.
     """
     parent: Scope | None = scope
     while parent is not None:
-        if parent.scope_type in (ScopeType.SUBQUERY, ScopeType.UDTF):
+        select = parent.expression
+        if parent.scope_type in (ScopeType.SUBQUERY, ScopeType.UDTF) and not (
+            parent is scope
+            and isinstance(select, exp.Select)
+            and isinstance(select.parent, exp.Exists)
+        ):
+            return True
+        if _orders_by_all(select) and _order_picks_rows(parent):
+            return True
+        if (
+            isinstance(select, exp.SetOperation)
+            and not isinstance(select, exp.Union)
+            and index is not None
+            and any(
+                not isinstance(_unparen(other.selects[index]).unalias(), exp.Column)
+                for other in _branches(select)
+                if isinstance(other, exp.Select) and index < len(other.selects)
+            )
+        ):
             return True
         parent = parent.parent
-    select = scope.expression
-    order = select.args.get("order") if isinstance(select, exp.Select) else None
-    return (
-        order is not None
-        and any(
-            isinstance(o.this, exp.Var) and o.this.name.upper() == "ALL" for o in order.expressions
-        )
-        and _order_picks_rows(scope)
+    return False
+
+
+def _orders_by_all(select: exp.Expression) -> bool:
+    order = select.args.get("order")
+    return order is not None and any(
+        isinstance(o.this, exp.Var) and o.this.name.upper() == "ALL" for o in order.expressions
     )
 
 
@@ -3734,9 +3816,15 @@ def _order_picks_rows(scope: Scope) -> bool:
 
 
 def _cuts_rows(node: exp.Expression, whole: bool = False) -> bool:
-    """A LIMIT, OFFSET, FETCH or `DISTINCT ON` of this query expression (or anywhere in it)."""
+    """A LIMIT, OFFSET, FETCH or `DISTINCT ON` of this query expression (or anywhere in it; then
+    a `ROW_NUMBER()` with no order of its own counts too: it numbers rows as they come)."""
     if whole:
-        return any(_cuts_rows(inner) for inner in node.find_all(exp.Select, exp.SetOperation))
+        return any(
+            _cuts_rows(inner) for inner in node.find_all(exp.Select, exp.SetOperation)
+        ) or any(
+            isinstance(w.this, exp.RowNumber) and not w.args.get("order")
+            for w in node.find_all(exp.Window)
+        )
     distinct = node.args.get("distinct") if isinstance(node, exp.Select) else None
     return bool(
         node.args.get("limit")

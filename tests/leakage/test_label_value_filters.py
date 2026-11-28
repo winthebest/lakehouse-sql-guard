@@ -249,3 +249,82 @@ def test_a_label_in_the_column_list_of_a_table_alias_is_not_analyzed():
     spec = LeakageSpec.from_dict(SPEC)
     sql = "SELECT user_id, label_ts, c FROM labels AS t(user_id, label_ts, c) WHERE c = 1"
     assert validate(sql, spec, schema=SCHEMA).verdict == "unverifiable"
+
+
+# --- second review: set-operation sources, whole rows through staging steps, order-dependent cuts
+
+
+U = f"{HEAD} UNION ALL {HEAD}"
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        # a column fed by every branch of a set operation
+        f"WITH u AS ({U}) SELECT * FROM u WHERE churned = 1",
+        f"WITH u AS ({HEAD} UNION {HEAD}) SELECT * FROM u WHERE churned = 1",
+        f"WITH u AS ({U}) SELECT * FROM u QUALIFY churned = 1",
+        f"WITH u AS ({U}) SELECT * FROM u ORDER BY churned DESC LIMIT 10",
+        f"WITH u AS ({U}), v AS (SELECT * FROM u WHERE churned = 1) SELECT * FROM v",
+        f"SELECT * FROM ({U}) t ORDER BY churned DESC LIMIT 10",
+        f"SELECT * FROM ({U}) t WHERE t.churned > 0",
+        # a branch compared with a constant keeps the rows whose label is that constant
+        f"{HEAD} INTERSECT SELECT user_id, label_ts, 1 FROM labels",
+        f"{HEAD} EXCEPT SELECT user_id, label_ts, 0 FROM labels",
+        # ORDER BY ALL over a set operation
+        "SELECT churned, user_id, label_ts FROM labels UNION ALL "
+        "SELECT churned, user_id, label_ts FROM labels ORDER BY ALL DESC LIMIT 50",
+        # COLUMNS(...) and the row as one value, through a staging step or a projection
+        "WITH k AS (SELECT user_id, label_ts, churned FROM labels) "
+        "SELECT * FROM k WHERE COLUMNS('churn.*') = 1",
+        "SELECT t.user_id, t.label_ts, t.churned FROM "
+        f"({HEAD}) t WHERE to_json(t)->>'churned' = '1'",
+        "WITH k AS (SELECT user_id, label_ts, churned FROM labels) "
+        "SELECT user_id, label_ts, churned FROM k WHERE to_json(k)->>'churned' = '1'",
+        "WITH k AS (SELECT l.user_id, l.label_ts, l.churned, to_json(l) AS j FROM labels l) "
+        "SELECT user_id, label_ts, churned FROM k WHERE j->>'churned' = '1'",
+        "WITH k AS (SELECT user_id, label_ts, churned, COLUMNS('churn.*') + 0 AS c FROM labels) "
+        "SELECT user_id, label_ts, churned FROM k WHERE c = 1",
+        "SELECT l.user_id, l.label_ts, l.churned FROM labels l "
+        "ORDER BY to_json(l)->>'churned' DESC LIMIT 50",
+        "SELECT user_id, label_ts, churned FROM labels ORDER BY COLUMNS('churn.*') DESC LIMIT 50",
+        # an order that a row number without an order of its own cuts
+        f"WITH k AS ({HEAD} ORDER BY churned DESC) "
+        "SELECT user_id, label_ts, churned FROM k QUALIFY ROW_NUMBER() OVER () <= 10",
+        f"WITH k AS ({HEAD} ORDER BY churned DESC), r AS (SELECT *, ROW_NUMBER() OVER () AS rn "
+        "FROM k) SELECT user_id, label_ts, churned FROM r WHERE rn <= 10",
+    ],
+)
+def test_a_label_value_filter_is_a_leak_through_set_operations_and_whole_rows(query):
+    assert "L6" in rules(query)
+
+
+@pytest.mark.parametrize("dialect", ["spark", "hive"])
+def test_an_explicit_try_cast_of_the_label_is_a_computation_in_every_dialect(dialect):
+    # a plain CAST reads as a try-cast on Spark and Hive, an explicit TRY_CAST is marked safe
+    query = f"{HEAD} WHERE TRY_CAST(churned AS TINYINT) IS NOT NULL"
+    assert "L6" in rules(query, dialect=dialect)
+    plain = "WITH k AS (SELECT user_id, label_ts, CAST(churned AS TINYINT) AS churned FROM labels)"
+    plain += " SELECT user_id, label_ts, churned FROM k WHERE churned IS NOT NULL"
+    assert rules(plain, dialect=dialect) == set()
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        f"WITH u AS ({U}) SELECT * FROM u ORDER BY churned",
+        f"WITH u AS ({U}) SELECT * FROM u ORDER BY label_ts DESC LIMIT 10",
+        f"{HEAD} INTERSECT {HEAD}",
+        f"{HEAD} EXCEPT {HEAD} WHERE user_id = 3",
+        "SELECT l.user_id, l.label_ts, l.churned, e.country FROM labels l JOIN entities e "
+        "ON e.user_id = l.user_id WHERE COLUMNS('country') = 'US'",
+        "SELECT l.user_id, l.label_ts, l.churned FROM labels l WHERE EXISTS "
+        "(SELECT l.churned FROM entities e WHERE e.user_id = l.user_id)",
+        "SELECT user_id, label_ts, churned, COLUMNS('user.*') FROM labels",
+        "SELECT l.user_id, l.label_ts, l.churned, to_json(e) AS j FROM labels l "
+        "JOIN entities e ON e.user_id = l.user_id WHERE to_json(e)->>'country' = 'US'",
+        f"WITH k AS ({HEAD} ORDER BY churned DESC) SELECT * FROM k WHERE user_id = 3",
+    ],
+)
+def test_the_same_shapes_that_read_no_label_value_stay_clean(query):
+    assert rules(query) == set()
