@@ -29,10 +29,20 @@ prediction date. The checker flags it and suggests the one-line fix:
 ```text
 $ sqlguard leakage check tickets_total.sql --spec spec.yaml --schema schema.yaml --suggest-fix
 LEAKY         0.90  tickets_total.sql
-    L3           aggregate over support_tickets AS t has no upper bound at cutoff_ts; it sums the whole history
+    L3           aggregate over support_tickets AS t has no upper bound at cutoff_ts; it sums the whole history [support_tickets AS t]
+    fix L3  [static_only; semantics preserved] support_tickets AS t: Bound opened_at of support_tickets AS t strictly before l.cutoff_ts in the join condition, so each prediction only sees facts that had already landed.
+    suggested change (formatting normalized; the file is not modified):
+--- a/tickets_total.sql
++++ b/tickets_total.sql (suggested)
+@@ -9,7 +9,7 @@
+ JOIN customers AS c
+   ON c.customer_id = l.customer_id
  LEFT JOIN support_tickets AS t
 -  ON t.customer_id = l.customer_id
 +  ON t.customer_id = l.customer_id AND t.opened_at < l.cutoff_ts
+ GROUP BY
+   l.customer_id,
+   l.cutoff_ts,
 ```
 
 ## Highlights
@@ -45,8 +55,9 @@ LEAKY         0.90  tickets_total.sql
   through an **MCP server** that has no unguarded mode.
 - **Measured honestly.** Rules are frozen before each test set is written, each set is run once,
   and missed targets are published.
-- **Built on** sqlglot, PyIceberg and DuckDB. Tested with about 4,200 tests and Docker integration
-  tests on Lakekeeper, Polaris, Trino and Spark.
+- **Built on** sqlglot, PyIceberg and DuckDB. 4,648 tests: 4,497 in the default `pytest` run,
+  145 Docker integration tests on Lakekeeper, Polaris, Trino and Spark
+  (`docker/run-integration.sh`), and 6 opt-in Spark or data-download tests.
 
 ## Results
 
@@ -75,8 +86,13 @@ uv sync
 uv run sqlguard leakage check examples/leakage/sql \
   --spec examples/leakage/spec.yaml --schema examples/leakage/schema.yaml
 uv run sqlguard safety check "DELETE FROM db.orders" --scope db.orders   # prints ASK (risky_write)
-docker/demo-e2e.sh   # the full story in the GIF, about one minute; needs Docker, no API key
+docker/demo-e2e.sh   # the full story in the GIF; needs Docker, no API key
 ```
+
+Both `check` commands exit with code 1 when they report a problem, so they can gate CI: here the
+example folder holds a leaky and an unverifiable query, and the `DELETE` is held for approval
+(`ASK`). Exit code 2 means bad input, such as a missing spec file. The Docker demo takes about
+three minutes on the first run, while it builds the image, and about one minute after that.
 
 The checker never guesses where time lives; a short [spec](docs/spec.md) declares it:
 

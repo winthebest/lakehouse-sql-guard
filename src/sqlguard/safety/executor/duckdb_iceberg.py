@@ -574,9 +574,11 @@ class DuckDBIcebergAdapter:
                         f"{'.'.join(own)}: {err}"
                     ) from err
                 if locations_overlap(iceberg.location(), other):
+                    # Reason and table names first: the guard clips error text, and paths can be
+                    # long enough to push anything after them past the cut.
                     raise ExecutionError(
-                        f"orphan cleanup refused: location of {'.'.join(identifier)} ({other}) "
-                        f"overlaps {iceberg.location()}"
+                        f"orphan cleanup refused: location of {'.'.join(identifier)} overlaps "
+                        f"{'.'.join(own)} ({other} vs {iceberg.location()})"
                     )
 
     @staticmethod
