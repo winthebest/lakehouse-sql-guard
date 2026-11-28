@@ -1,7 +1,9 @@
 """L6 features derived from the label or from data observed after the outcome.
 
 Three checks: column lineage of every output feature; any reference to an outcome table;
-and any use of a label column other than passing it through or filtering the final rows.
+and any use of a label column other than passing it through, grouping or ordering by it, or
+dropping the rows that have no label (`IS [NOT] NULL`). A filter on the label's value is a use at
+every scope: it draws the training sample using the answer.
 
 An outcome column is the target wherever it sits. In a table the spec classifies otherwise (the
 label table, a temporal table) only the listed columns are; a table that holds nothing but

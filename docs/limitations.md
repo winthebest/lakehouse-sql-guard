@@ -8,6 +8,10 @@ v2](#changed-after-held-out-v2)), frozen at `rules-frozen-v3` / `policy-frozen-v
 once on `holdout_v3` (see [Held-out v3](#held-out-v3-frozen-rules-and-policy)). Every split but
 `holdout_v3` is development data; after this result is read, `holdout_v3` is too.
 
+The v4 rules (this branch, not frozen yet) are described and measured on development data in
+[v4 rules](#v4-rules-development-data) below; the sections after it describe v1 to v3 as measured,
+and some of their limits no longer apply (marked there).
+
 The committed leakage results in `results/leakage/` measured with the v1 rules stay valid for
 them. The v1 held-out templates now live in `bench/leakage/templates/dev_v1b`: they were read
 while the v2 rules were designed, so any later run over them is in-sample tracking, not a
@@ -17,6 +21,95 @@ Since v0.2.0 the [second dbt round](#real-world-dbt-projects-round-2) and the [K
 cases](#documented-kaggle-leaks) are development data too: their findings are what the next rule
 changes are built from, so a later number on them is in-sample tracking, not a held-out result.
 The manifest `bench/leakage/splits.yaml` marks `holdout_v3` as seen for the same reason.
+
+## v4 rules (development data)
+
+Everything here comes from data the rules were tuned on: nothing in it is held-out evidence (see
+[results.md](results.md#v4-on-development-data-not-held-out)). The rules, the specs and the
+adjudication rubric changed while those data were being read, and a second and third dev round
+used the same data as the first, so expect the held-out numbers to be lower.
+
+- **Who authored and judged.** Every author (of the test queries, the specs and the synthetic
+  data) and every judge (of the dbt findings, the new-rubric re-adjudication, the review attacks)
+  is a Claude model. No human rated anything and no other model family was used. Judges that
+  share a family can share a blind spot; agreement between them (Cohen kappa 0.84 to 0.87 on the
+  dbt findings) is not accuracy.
+- **Rows are taken to be unique by `(entity_keys, prediction_ts)`.** Static analysis accepts a
+  window over earlier labels (`LAG`, `ROWS`, `ROW_NUMBER`, a `CASE` guarded by `LAG(ts)`) only
+  because that pair names one row of the label table. In the dev data the premise is false in 5 of
+  14 Kaggle cases (duplicated pairs: kl05 29, kl06 574, kl07 735, kl15 22, kl16 120) and true in
+  the other 9 and in the synthetic world (0 of 409 pairs in W1). Replay now checks it: when the
+  label table has duplicated pairs and a `SELECT` that reads it uses `LAG`/`LEAD`, `ROW_NUMBER`,
+  `RANK`, `DENSE_RANK`, `FIRST_VALUE`, `LAST_VALUE`, `NTH_VALUE`, `NTILE`, `CUME_DIST`,
+  `PERCENT_RANK` or a `ROWS` frame, replay returns `unverifiable` (the reason names the count and
+  the keys) instead of a pass. `RANGE` and default frames are value based and not affected;
+  static analysis still decides leaky or not, so a query that static flags stays leaky (kl05
+  `leaky_1`, kl07 `leaky_1` and `leaky_2` replay as unverifiable on the variant specs and are still
+  caught). No accepted `LAG`/`ROWS` window of a clean query in the dev data depends on the premise.
+- **A label table committed once has no history to replay.** The Kaggle label tables are written as
+  one Iceberg commit (the writer is quadratic: 400 commits take 25 s and 70 MB, and these cases
+  need 60 to 4074 each). Replay then reads earlier label rows by prediction time, says so in its
+  `reason`, and cannot see a label row that arrived late. A real lakehouse with nightly commits
+  does not have this limit.
+- **False positives that cannot be fixed without losing a leaky verdict.** Each was tried and
+  stopped on purpose; the checker flags them and says so:
+  - *Dedupe that keeps the latest row* (`ROW_NUMBER() OVER (PARTITION BY k ORDER BY loaded_at DESC)
+    = 1`). Safe only if the partition fixes the event time. When the partition key is an opaque hash
+    of a physical staging table, or `CAST(date AS DATE)` of a timestamp (a day can hold rows later
+    than the prediction instant), the SQL looks the same as `PARTITION BY customer ORDER BY
+    loaded_at DESC` (the latest row per customer, a leak). Only an author declaration could tell
+    them apart; there is no spec field for it. 2 findings (theo-lyd, asx).
+  - *Group by month with calendar arithmetic.* The bound is `make_date(year(c) - CASE WHEN m >
+    month(c) THEN 1 ELSE 0 END, m, 1)`. Exempting "an aggregate grouped by its time column" would
+    leave the table with no L2 and no L3 at all, clean while unbounded. 1 finding (nautical).
+  - *A bound against a calendar CTE.* `kickoff_utc < d.deadline_utc` where `d` is a CTE that merely
+    equals the output's prediction time (fpl): accepting it needs a second, undeclared spine and
+    key-determined equality. 29 findings.
+  - *Wall clock and label sums the spec does not declare as metadata* (soma `feature_created_at`,
+    the label's own `SUM(quantity)` definition read by real-leak features): correct by the rules,
+    limited by the spec.
+- **D5 and D7 were missed on development data.** Of the 24 false positives that the first
+  v3 run on dbt round 2 produced, 5 are still scored (the 3 classes above and 2 soma findings);
+  the target was at most 2. Strict precision on the round 2 specs is 38 of 117 findings (0.32) with
+  the new rubric against a target of 0.45, and 5 of 117 (0.04) with the old one (see
+  [results.md](results.md#v4-on-development-data-not-held-out)). Most remaining false positives
+  are the classes above (fpl 29, crypto 5, theo 5) and 14 car-price findings (`IS NULL` tests,
+  history columns the project's own test blocks, `LN(price)`).
+- **Selection by the label's value is a leak at every scope (L6),** also in the final
+  `WHERE`. A project whose model filters on the target (`WHERE price > 0`) is flagged although the
+  filter may be a deliberate cleaning step; the rubric counts it as a leak because the training
+  sample is chosen using the answer, and the judges' labels followed it (Claude judges only). On
+  the car-price project about 31 findings turned from false to true by that decision alone, so the
+  precision numbers depend on it. A test only for whether a label exists (`IS [NOT] NULL`) stays
+  accepted. An `ORDER BY` of the label stays accepted until a `LIMIT`/`OFFSET`/`DISTINCT ON` makes it a
+  choice of rows. Known ways round it that are not closed: a plain `CAST` of the label to a narrower
+  type in a staging step on Spark, Databricks or Hive turns some values into NULL, and a later
+  `IS NOT NULL` then tests the value (casting a label is common there, so the checker keeps it a
+  passthrough; an explicit `TRY_CAST` is a computation); a label filter written through a user-defined function or a query this
+  checker cannot analyse is `unverifiable`, not clean. Independent review passes by Claude agents attacked this rule; the shapes
+  they found that still accepted a value filter are fixed with tests, except the Spark `CAST`.
+- **Label reads beside the output rows.** A label filter in a correlated subquery, a lateral or
+  derived table, on the null-supplying side of an outer join, or in a `WHERE` that runs before a
+  window or aggregate of the same `SELECT` is a use of the label. Judging the rows of a staging
+  step as output rows needs plain projections and filters all the way to the output.
+- **Roles.** A finding that no output reads and that decides no row is INFO once the spec declares
+  any `output_roles`; one that reaches a feature, or picks rows (`ORDER BY ALL`, `DISTINCT ON`
+  with an order, filters, joins, groups), stays scored. `unique_keys` does not help `LEFT JOIN`s of
+  per-row feature tables onto the spine (the round 1 control keeps 1 false positive).
+- **Days and clocks.** On an instant column a calendar day is 23, 24 or 25 hours where the zone
+  changes its clock. A bound that mixes a day or week interval with hours keeps two hours of
+  slack. `DATEDIFF`/`TIMESTAMPDIFF`-style comparisons (`date_diff('day', ts, p) > 1`) are **not**
+  given that slack: they stay exact, so a bound written that way can be off by an hour around a
+  clock change and still be accepted. Plain `TIMESTAMP`, `DATE` and integer columns are exact.
+- **Integer epochs.** Unit conversions are exact for values from 1970 to 2^53 only. Before 1970
+  (DuckDB `//` truncates toward zero) and above 2^53 they are outside the guarantees; a differential
+  fuzz against DuckDB (28000 generated bounds) found 5 violations, all at values of 2^53 ms or more.
+  A cast to an integer rounds and is not read.
+- **Other holes the attacks left.** `INTERVAL '0'` as a lower bound reads as no bound. A column
+  read by position (`#2`) makes the query unanalysable.
+- **Dev measurements of the mutants** (15 injected leaks into the clean control, recall by
+  construction: 7 of 15, L1 4/4, L6 2/2, L7 1/1; L2, L3 and L5 not caught) were not repeated for the
+  last change.
 
 ## Real-world dbt projects
 

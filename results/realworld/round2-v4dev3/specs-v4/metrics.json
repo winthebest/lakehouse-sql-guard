@@ -1,0 +1,23 @@
+{
+ "dev": true,
+ "judges": "Claude models only; no human raters",
+ "findings": 117,
+ "true": 38,
+ "false": 65,
+ "unsure": 9,
+ "true_not_actionable": 5,
+ "unlabelled": 0,
+ "precision_strict": 0.3248,
+ "precision_loose": 0.4017,
+ "effective_false_positive": 0.5983,
+ "models": 12,
+ "models_with_verdict": 8,
+ "verdict_coverage": 0.6667,
+ "findings_per_model": 9.75,
+ "labels": "labels of the 115 findings of the previous dev run are carried by finding key; the 2 new findings (a label-value filter in africa-energy-lakehouse gold_ml_features, a `quantity > 0` filter in soma stg_sales) were judged blind by two separate Claude agents given only the rubric, the finding and the project files: africa true/true, soma false/true (unsure)",
+ "agreement_new_pair": {
+  "n": 2,
+  "observed": 0.5
+ },
+ "labelled": 117
+}

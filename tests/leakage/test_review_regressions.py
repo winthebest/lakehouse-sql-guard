@@ -542,7 +542,7 @@ CLEAN_SHAPES = {
     "WHERE churned IS NOT NULL) SELECT p.user_id, p.label_ts, p.churned, s.total_spend "
     "FROM sp p ASOF JOIN user_stats s ON s.user_id = p.user_id AND p.label_ts > s.updated_at",
     "label filter inside a derived spine": "SELECT p.user_id, p.label_ts, p.churned, s.total_spend "
-    "FROM (SELECT * FROM labels WHERE churned IN (0, 1)) p "
+    "FROM (SELECT * FROM labels WHERE churned IS NOT NULL) p "
     "ASOF JOIN user_stats s ON s.user_id = p.user_id AND p.label_ts > s.updated_at",
     "label renamed in the spine and back": "WITH sp AS (SELECT user_id, label_ts, churned AS y "
     "FROM labels) SELECT p.user_id, p.label_ts, p.y AS churned, s.total_spend "
@@ -956,7 +956,7 @@ PATH_CLEAN = {
     "final cte wrapper with an explicit label group": f"WITH final AS ({SEL}, SUM(e.amount) "
     f"amt {BOUNDED} GROUP BY l.user_id, l.label_ts, l.churned) SELECT * FROM final",
     "final cte wrapper filtering the label": f"WITH base AS ({SEL}, s.total_spend FROM labels l "
-    f"{STATS} WHERE l.churned IN (0, 1)) SELECT b.* FROM base b",
+    f"{STATS} WHERE l.churned IS NOT NULL) SELECT b.* FROM base b",
     "final cte wrapper ordering by the label": f"WITH final AS ({FEAT}) SELECT * FROM final "
     "ORDER BY churned",
     "final derived table with a label filter": f"SELECT f.* FROM ({SEL}, s.total_spend FROM "

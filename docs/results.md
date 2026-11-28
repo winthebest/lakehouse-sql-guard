@@ -5,6 +5,133 @@ git tag, with its thresholds pre-registered, before new authors (fresh Claude ag
 measured on; each held-out set was run once. Newest first. What the numbers do not show is in
 [limitations.md](limitations.md).
 
+## v4 on development data (not held-out)
+
+**The authors and judges are Claude models (no human rated anything), and every number in this
+section comes from data the rules were tuned on: the rules, the specs and the judging rubric
+changed while these data were being read. Nothing here is held-out evidence; the held-out run
+(frozen v4 rules, new authors) is still to come.** Expect it to be lower. What the numbers do not
+show is in [limitations.md](limitations.md#v4-rules-development-data).
+
+Three development rounds used the same data: the first v4 round (`f8f7119`), a second after fixing
+more false-positive classes and three old holes (`19bc100`), and a third that made a filter on the
+label's value a leak at every scope (this table, code at `3aa5548`; see
+[spec.md](spec.md#filtering-rows-by-the-label)). The files are in `results/kaggle/`,
+`results/leakage/` and `results/realworld/` (`*v4dev*`, `round*-v4dev*`), all marked `"dev": true`.
+
+### Targets, round by round
+
+D1 to D13 are the development targets of the v4 plan. R1 is the check that no verdict of the older
+splits changed.
+
+| # | target | first round | second round | third round | |
+|---|---|---|---|---|---|
+| D1 | Kaggle original specs load, analyse and replay without error | 14/14, 80/80, 0 errors | same | same | met |
+| D2 | original specs: recall >= 0.85, FPR <= 0.15 | recall 40/40, FPR 5/40 | same 5 (kl08 x3, kl11 clean_3, kl14 clean_2) | same | met |
+| D3 | variant (only `time_units` added): recall >= 0.90, FPR <= 0.05 | 40/40, 1/40 | same (kl11 clean_3) | same | met |
+| D4 | pairs told apart >= 38/40 (variant) | 39/40 (original 35/40) | same | same | met |
+| D5 | of 24 false positives of the v3 run on dbt round 2, at most 2 still scored | 8 | 5 | 5 | **missed** |
+| D6 | the 5 real leaks (soma) still found | 5/5 | 5/5 | 5/5 | met |
+| D7 | dbt round 2 v4 specs, strict precision >= 0.45 | 5/117 = 0.043 (old rubric) | 37/115 = 0.322 (new rubric); 5/115 = 0.043 (old) | 38/117 = 0.325 (new rubric) | **missed** |
+| D8 | models with a verdict >= 9/12, 0 errors | 9/12 | 8/12 | 8/12 | missed by one |
+| D9 | v3 specs: only the crypto error and the dedupe/group-by findings change | 38 findings | 37 | 39 | partial |
+| D10 | Kaggle replay: unverifiable by time type 0, total <= 4/80, errors 0 | variant 0/0/0; original 30 unverifiable | variant 3 (duplicate keys); original 31 | same | met (variant) |
+| D11 | holdout_v3 clean templates flagged (combined / static / replay) <= 2 / 2 / 0 of 70 | 2 / 2 / 0 | same | same | met |
+| D12 | holdout_v3 leaky missed 0; static recall by case not lower than v3 | 0; 104/110 | 0; 104/110 | 0; 104/110 | met |
+| D13 | dbt round 1 old spec: all true rows found, control false positives | 16 found; 2 (1 with the v4 spec) | same | same | met with the v4 spec |
+| R1 | dev, dev_v1b, holdout_v2, real: no verdict changes (854 cases) | 0 | 0 | 0 | met |
+
+Notes on the table:
+
+- D5, D7 and D8 are not met. Of the 24 old false positives, the 5 still scored are 3 classes the
+  checker cannot tell from a leak without losing leaky verdicts (a dedupe that keeps the latest
+  row, twice; a group-by month with calendar arithmetic) and 2 that the spec cannot settle (soma).
+  The three classes and why they stay are in limitations.
+- D7 depends on the rubric. The first round counted selection by the label's value as `false`
+  (the filter only chooses rows) and scored 0.043. The rubric was then changed (before the second
+  round's labels, recorded in `bench/realworld/round3/search-prereg.yaml`) to count it as a leak
+  when the kept rows feed training, and the 52 findings of that kind were re-judged blind by two
+  Claude agents (kappa 0.84). The same 115 findings score 0.043 under the old rubric and 0.322
+  under the new one. The six projects that were already checkable in v3 give 5/17, 5/14 and
+  6/16 in the three rounds.
+- D8 fell from 9/12 to 8/12 in the second round because hoteliq's only finding was a false positive;
+  its spec still has no prediction time in the output, so the model is `unverifiable`.
+- D12 "not lower than v3": the static recall by case is 104/110 = 0.9455, equal to v3 (the plan's
+  ">= 0.95" was rounded).
+
+### What the third round changed
+
+The third round made L6 flag a filter on the label's value at every scope (before, a label-only
+`WHERE price > 0` in the final SELECT of the training set was accepted). Measured against the
+second round, on the same data and with the same harness flags:
+
+- **Kaggle, original and variant specs:** no verdict, score or rule id changed in any of the 160
+  runs of either.
+- **Synthetic splits** (`dev`, `dev_v1b`, `holdout_v2`, `holdout_v3`, `real`; 1075 cases): 0 changed
+  verdicts and 0 changed rule ids, no leaky verdict lost against the v3 baseline on any split.
+  holdout_v3 is unchanged against the second round: static recall 104/110, 3 of 111 clean cases
+  and 2 of 70 clean templates flagged in static and combined, replay 0.
+- **dbt, committed v3 specs** (round 1: 19 findings; round 2: 37 to 39 findings): round 1 has no
+  change. Round 2 has 2 new L6 findings (below), no verdict changed.
+- **dbt, v4 specs** (round 2): 115 to 117 findings, and one model changes verdict, **clean to leaky**:
+  `africa-energy-lakehouse` `gold_ml_features`, whose training table keeps only rows with
+  `monthly_electricity_kwh > 0`, the target. Both blind judges called it a real leak. The other new
+  finding is `soma` `demand_forecasting_features` (`quantity > 0` in staging of the sales that the
+  target sums): the judges disagreed (false and true), so it is counted `unsure`.
+- **Round 1 control with the v4 spec:** unchanged (1 finding).
+
+Labels of the new run: 38 true, 65 false, 9 unsure, 5 true but not actionable (117 findings);
+strict precision 0.325, loose 0.402. The 115 older labels are carried by finding key; only the 2
+new findings were judged, so no agreement figure is recomputed (the two judges agreed on 1 of 2).
+
+### Kaggle cases (v4 rules, both runs on the original and variant specs)
+
+| | original specs | variant (`time_units` added) |
+|---|---|---|
+| recall | 40 / 40 | 40 / 40 |
+| false-positive rate | 5 / 40 = 0.125 (upper 95% one-sided 0.245) | 1 / 40 = 0.025 (0.113) |
+| MCC / Youden J | 0.882 / 0.875 | 0.975 / 0.975 |
+| precision at prevalence 1 / 5 / 10 / 20% | 0.075 / 0.296 / 0.471 / 0.667 | 0.288 / 0.678 / 0.816 / 0.909 |
+| pairs told apart | 35 / 40 | 39 / 40 |
+
+The five false positives of the original specs are kl08 `clean_1`, `clean_2` and `clean_3` (integer
+time columns without a declared unit), kl11 `clean_3` and kl14 `clean_2`; the variant keeps only
+kl11 `clean_3`. For comparison, the v3 rules rejected every one of these specs (see
+[above](#documented-kaggle-leaks)). Replay on the variant specs: 54 pass, 23 mismatch and 3
+unverifiable (the label tables of kl05 and kl07 have duplicated `(entity, prediction time)` pairs
+and a row-counting window reads them). Files:
+`results/kaggle/20261128-3aa5548-v4dev3*.{json,csv,md}` and `*-metrics.json`.
+
+### Synthetic held-out set, rerun on the final code (holdout_v3, in-sample now)
+
+| detector | recall | FPR | clean templates flagged |
+|---|---|---|---|
+| combined | 110 / 110 = 1.00 | 3 / 111 = 0.027 (upper 0.068) | 2 / 70 (upper 0.087) |
+| static only | 104 / 110 = 0.946 | 3 / 111 = 0.027 | 2 / 70 |
+| replay only | 94 / 110 = 0.855 | 0 / 111 | 0 / 70 (upper 0.042) |
+
+The templates flagged are `stats_timeline_spine_first` and `plan_completed_versions_valid_to_old`
+(two cases). This is the set the v3 result of 0.15 FPR was measured on, which the v4 rules were
+then tuned against, so it says nothing about unseen queries. Static analysis took a median of 9.1 ms per query (8.6 ms in the second round), with other jobs running on the machine.
+
+### dbt projects (v4 specs)
+
+| set | findings | true | false | unsure | not actionable | strict precision | loose precision |
+|---|---|---|---|---|---|---|---|
+| round 2, v4 specs, first round, old rubric | 117 | 5 | 99 | 6 | 7 | 0.043 | 0.094 |
+| round 2, v4 specs, second round, new rubric | 115 | 37 | 65 | 8 | 5 | 0.322 | 0.391 |
+| round 2, v4 specs, third round, new rubric | 117 | 38 | 65 | 9 | 5 | 0.325 | 0.402 |
+| round 1, old specs | 19 | 16 | 3 | 0 | 0 | 0.842 | 0.842 |
+
+Of the 12 projects of round 2, 8 had a verdict (leaky) and 4 were unverifiable, and the three
+rounds produced 9.75, 9.58 and 9.75 findings per model. The v3 specs of round 2 were not judged
+again (37 findings in the second round, 39 in the third). Round 1: all 16 true rows are still found; the clean control
+has 2 false positives with the old spec and 1 with the v4 spec.
+
+Files: `results/realworld/round2-v4dev3/{specs-v3,specs-v4}/`, `round1-v4dev3/`, and the earlier
+rounds beside them. The judged files for the first two rounds are in `round2-v4/` and
+`round2-v4dev2/`. Only counts and short reasons are published for projects without a license.
+
 ## Current rules and policy (v3) on a fresh held-out set
 
 Rules, policy and thresholds were frozen at tags `rules-frozen-v3` / `policy-frozen-v3`
