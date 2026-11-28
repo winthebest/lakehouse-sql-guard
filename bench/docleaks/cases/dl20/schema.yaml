@@ -1,0 +1,24 @@
+# Observation events and a feature table whose rows land some hours after their timestamp.
+tables:
+  observations:
+    columns:
+      obs_id: BIGINT
+      account_id: INTEGER
+      obs_ts: TIMESTAMP
+      is_fraud: TINYINT
+    event_time: obs_ts
+    availability_time: null
+  transaction_features:
+    columns:
+      account_id: INTEGER
+      feature_ts: TIMESTAMP        # the time the feature value describes
+      landed_at: TIMESTAMP         # when the row landed in the table (feature_ts + 1 to 11 hours)
+      txn_amount_7d_sum: DOUBLE
+      txn_count_7d: INTEGER
+    event_time: feature_ts
+    availability_time: landed_at
+spine:
+  table: observations
+  entity_keys: [account_id]
+  prediction_time: obs_ts
+  label_columns: [is_fraud]

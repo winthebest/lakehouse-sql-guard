@@ -1,0 +1,37 @@
+catalog_id: dl51
+title: Your ML Model Is Training on the Future
+source_urls:
+  - https://dev.to/gauthierpiarrette/your-ml-model-is-training-on-the-future-2dig
+source_kind: [article]
+author_or_org: Gauthier Piarrette (DEV Community)
+license_or_terms: author retains rights (DEV default); no license stated
+catalog_quote: >-
+  A single wrong join operator lets feature values from after the label event leak into every
+  training row.
+leak_type: L2
+description: >
+  The article's worked example joins a churn table labels(user_id, label_time, churned) to a
+  versioned table features(user_id, updated_at, country, tier). The training join ranks each
+  user's feature rows by updated_at without reference to label_time and keeps the newest, so every
+  training row gets the user's current country and tier rather than the values at label_time. The
+  article also names comparing with <= instead of < at the label time, and a missing embargo for
+  batch lag.
+fidelity:
+  level: faithful
+  note: >
+    Tables and columns are the article's as recorded in the catalog; values, tier names and the
+    churn process are mine (the article's own example data is constructed too). Pair 1 is the
+    ranking join the catalog describes; pair 2 is the same newest-row lookup written with
+    arg_max (my variant); pair 3 is the <= versus < boundary the article names (L5), which needs
+    an attribute update stamped exactly at label_time; the generator writes one for churned users.
+    The missing embargo for batch lag (L4) is not rebuilt: the catalog gives no load time, lag or
+    query for it.
+check:
+  spine_key: [user_id]
+queries:
+  - {file: leaky_1.sql, label: leaky, leak_type: L2, pair: 1}
+  - {file: clean_1.sql, label: clean, pair: 1}
+  - {file: leaky_2.sql, label: leaky, leak_type: L2, pair: 2}
+  - {file: clean_2.sql, label: clean, pair: 2}
+  - {file: leaky_3.sql, label: leaky, leak_type: L5, pair: 3}
+  - {file: clean_3.sql, label: clean, pair: 3}

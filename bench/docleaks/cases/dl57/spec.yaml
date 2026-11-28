@@ -1,0 +1,10 @@
+# Each application is scored on its application date with the user's purchases up to that date.
+label_table: spine
+entity_keys: [user_id]
+prediction_ts: application_date
+label_columns: [target]
+time_columns: {spine: application_date, transactions: transaction_date}
+static_tables: []
+# The source's point-in-time join keeps event_time <= application_date: at day grain, a purchase
+# on the application date is known when the application is scored.
+boundary: inclusive

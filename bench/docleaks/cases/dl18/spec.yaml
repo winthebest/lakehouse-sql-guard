@@ -1,0 +1,8 @@
+# Entity rows are scored at their event_timestamp with the driver stats of the last two hours.
+label_table: entity_df
+entity_keys: [driver_id]
+prediction_ts: event_timestamp
+label_columns: [trip_success]
+time_columns: {entity_df: event_timestamp, driver_hourly_stats: event_timestamp}
+availability_columns: {driver_hourly_stats: created}
+static_tables: []

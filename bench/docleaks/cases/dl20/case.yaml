@@ -1,0 +1,35 @@
+catalog_id: dl20
+title: Offline feature retrieval using a point-in-time join
+source_urls:
+  - https://learn.microsoft.com/en-us/azure/machine-learning/offline-retrieval-point-in-time-join-concepts?view=azureml-api-2
+source_kind: [feature-store-docs]
+author_or_org: Microsoft (author johnwu0604)
+license_or_terms: Microsoft Learn terms; page metadata says ai-assisted
+catalog_quote: >-
+  An event that happened at time `t` lands in the source data table at time `t + x`
+leak_type: L4
+description: >
+  The documentation explains that feature values land in the source table some time after the
+  event they describe. A point-in-time join that takes, for an observation at time t, the feature
+  values with timestamps in [t - temporal_join_lookback, t) uses values that were not yet in the
+  table at t. The join should only take values in [t - temporal_join_lookback, t - source_delay],
+  where source_delay covers the landing delay.
+fidelity:
+  level: adapted
+  note: >
+    The catalog entry gives the mechanism (values land x after their event time; the join window
+    ends at t - source_delay) but no tables. The table and column names (observations,
+    transaction_features, landed_at), a 3-day lookback, a 12-hour source delay, landing delays of
+    1 to 11 hours and all values are mine. The source does not describe a landing-time column;
+    one is added so the delay is visible in the data. Queries 1 and 3 fix the join the way the
+    source does (end the window at t - source_delay, with a strict bound); query 2 fixes it with
+    the landing time instead. The catalog notes that the page metadata marks it as AI-assisted.
+check:
+  spine_key: [obs_id]
+queries:
+  - {file: leaky_1.sql, label: leaky, leak_type: L4, pair: 1}
+  - {file: clean_1.sql, label: clean, pair: 1}
+  - {file: leaky_2.sql, label: leaky, leak_type: L4, pair: 2}
+  - {file: clean_2.sql, label: clean, pair: 2}
+  - {file: leaky_3.sql, label: leaky, leak_type: L4, pair: 3}
+  - {file: clean_3.sql, label: clean, pair: 3}

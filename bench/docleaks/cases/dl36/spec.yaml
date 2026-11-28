@@ -1,0 +1,10 @@
+# Conversion prediction at the start of each session.
+label_table: SESSIONS
+entity_keys: [USER_ID]
+prediction_ts: SESSION_START_TS
+label_columns: [IS_CONVERTED]
+time_columns: {SESSIONS: SESSION_START_TS, EVENTS: EVENT_TS, ORDERS: ORDER_TS, VISITOR_SUBSCRIBER_MAPPING: MAPPED_AT}
+availability_columns: {EVENTS: LOADED_AT}
+static_tables: []
+# The guide's conservative pipeline-lag cutoff: an event lands at most 2 hours after EVENT_TS.
+max_ingest_delay: {EVENTS: 2 hours}

@@ -1,0 +1,16 @@
+# One claims table; it is the spine and the history the provider features are computed from.
+tables:
+  claims:
+    columns:
+      claim_id: BIGINT
+      provider_id: INTEGER
+      claim_date: DATE
+      amount: DOUBLE
+      is_fraud: TINYINT
+    event_time: claim_date
+    availability_time: null
+spine:
+  table: claims
+  entity_keys: [provider_id]
+  prediction_time: claim_date
+  label_columns: [is_fraud]

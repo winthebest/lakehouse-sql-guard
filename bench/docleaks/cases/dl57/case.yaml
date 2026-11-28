@@ -1,0 +1,35 @@
+catalog_id: dl57
+title: Point-in-Time Joins (Seeknal)
+source_urls:
+  - https://mta-tech.github.io/seeknal/concepts/point-in-time-joins
+source_kind: [feature-store-docs]
+author_or_org: MTA Tech
+license_or_terms: Apache-2.0 (mta-tech/seeknal repository); page copyright 2024 MTA Tech
+catalog_quote: >-
+  Without PIT joins, your model may train on "future" data that wouldn't be available during
+  inference
+leak_type: L3
+description: >
+  The documentation's example computes a customer's average purchase for an application dated
+  January 15. With purchases on January 10, 20 and 30, an average over all history includes the
+  two purchases after the application date and gives 116.67 instead of 50. A point-in-time join
+  bounds the purchases by event_time <= application_date, an inclusive bound.
+fidelity:
+  level: adapted
+  note: >
+    The spine(user_id, application_date, ...) and transactions(user_id, transaction_date, amount)
+    tables, the inclusive bound and the worked numbers follow the catalog entry; user 1 reproduces
+    them (purchases of 50, 100 and 200, my choice of the two later amounts that give 116.67). The
+    spine's outcome column is called label in the source; it is called target here because the
+    case format forbids that word in query text. The other users, the outcome process and pairs 2
+    and 3 (a per-customer spend table and a 90-day window with no upper bound) are my variants of
+    the same aggregate without an upper bound.
+check:
+  spine_key: [user_id]
+queries:
+  - {file: leaky_1.sql, label: leaky, leak_type: L3, pair: 1}
+  - {file: clean_1.sql, label: clean, pair: 1}
+  - {file: leaky_2.sql, label: leaky, leak_type: L3, pair: 2}
+  - {file: clean_2.sql, label: clean, pair: 2}
+  - {file: leaky_3.sql, label: leaky, leak_type: L3, pair: 3}
+  - {file: clean_3.sql, label: clean, pair: 3}

@@ -1,0 +1,36 @@
+catalog_id: dl11
+title: Point-in-time feature joins
+source_urls:
+  - https://docs.databricks.com/aws/en/machine-learning/feature-store/time-series.html
+source_kind: [feature-store-docs]
+author_or_org: Databricks
+license_or_terms: Databricks docs, all rights reserved (Terms of Use)
+catalog_quote: >-
+  the co2 reading of 630 was taken at 8:52, after the observation of the ground truth at 8:50
+leak_type: L2
+description: >
+  The documentation shows room sensor tables and a ground-truth table keyed by room and ts. When a
+  feature lookup is done without the timestamp key, the join takes a sensor value with no time
+  bound, so a training row observed at 8:50 can get a CO2 reading taken at 8:52. With the
+  timestamp key the lookup takes the latest reading before the observation, and a lookback window
+  (7 days in the entry) stops stale values from being used.
+fidelity:
+  level: adapted
+  note: >
+    Keys (room, ts), the CO2 reading of 630 at 8:52 after an observation at 8:50, and the 7-day
+    lookback follow the catalog entry; the generator places that pair in room 101. The table names
+    room_co2, room_temperature, room_humidity and ground_truth, the occupancy label and all values
+    are mine. The entry names the leak (a join without the time key), not a query; query 1 reads
+    the room's latest temperature reading, query 2 the CO2 reading nearest in time on either side
+    (which returns the 630 reading at 08:52 for the 08:50 observation), query 3 the newest
+    humidity reading via a join on room only. The documentation's second example (user_features
+    looked up at ad_impression_ts) is not rebuilt: one spine per case.
+check:
+  spine_key: [room, ts]
+queries:
+  - {file: leaky_1.sql, label: leaky, leak_type: L2, pair: 1}
+  - {file: clean_1.sql, label: clean, pair: 1}
+  - {file: leaky_2.sql, label: leaky, leak_type: L2, pair: 2}
+  - {file: clean_2.sql, label: clean, pair: 2}
+  - {file: leaky_3.sql, label: leaky, leak_type: L2, pair: 3}
+  - {file: clean_3.sql, label: clean, pair: 3}

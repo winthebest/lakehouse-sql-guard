@@ -1,0 +1,35 @@
+# Snowflake-style upper-case tables from the implementation guide's temporal chapter.
+tables:
+  SESSIONS:
+    columns:
+      SESSION_ID: BIGINT
+      USER_ID: BIGINT
+      SESSION_START_TS: TIMESTAMP
+      IS_CONVERTED: TINYINT
+    event_time: SESSION_START_TS
+    availability_time: null
+  EVENTS:
+    columns:
+      USER_ID: BIGINT
+      EVENT_TS: TIMESTAMP
+      LOADED_AT: TIMESTAMP         # pipeline lag: 1 to 119 minutes after EVENT_TS
+    event_time: EVENT_TS
+    availability_time: LOADED_AT
+  ORDERS:
+    columns:
+      USER_ID: BIGINT
+      ORDER_TS: TIMESTAMP
+    event_time: ORDER_TS
+    availability_time: null
+  VISITOR_SUBSCRIBER_MAPPING:
+    columns:
+      VISITOR_ID: BIGINT
+      SUBSCRIBER_ID: BIGINT
+      MAPPED_AT: TIMESTAMP
+    event_time: MAPPED_AT
+    availability_time: null
+spine:
+  table: SESSIONS
+  entity_keys: [USER_ID]
+  prediction_time: SESSION_START_TS
+  label_columns: [IS_CONVERTED]

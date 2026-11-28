@@ -1,0 +1,21 @@
+# The documentation's spine and transactions tables, at day grain.
+tables:
+  spine:
+    columns:
+      user_id: BIGINT
+      application_date: DATE
+      target: TINYINT
+    event_time: application_date
+    availability_time: null
+  transactions:
+    columns:
+      user_id: BIGINT
+      transaction_date: DATE
+      amount: DOUBLE
+    event_time: transaction_date
+    availability_time: null
+spine:
+  table: spine
+  entity_keys: [user_id]
+  prediction_time: application_date
+  label_columns: [target]

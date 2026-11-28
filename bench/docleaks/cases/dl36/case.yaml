@@ -1,0 +1,42 @@
+catalog_id: dl36
+title: Snowflake Feature Store Implementation Guide, ch. 6 Temporal Features
+source_urls:
+  - https://snowflake-labs.github.io/snowflake-featurestore-imp-guide/06_temporal_features/index.html
+source_kind: [feature-store-docs]
+author_or_org: Snowflake-Labs
+license_or_terms: Apache-2.0 (repository LICENSE, copyright 2026 Snowflake Inc.)
+catalog_quote: >-
+  always returns the same record regardless of spine timestamp -- it's a latest-state lookup, not
+  a temporal one
+leak_type: L2
+description: >
+  The guide warns that a feature view with one row per user (GROUP BY USER_ID with MAX(EVENT_TS))
+  is a latest-state lookup: joined to a training spine it returns the same record whatever the
+  spine timestamp, so events after a spine row reach its features. The same chapter covers a
+  visitor-to-subscriber mapping applied retroactively to sessions from before the mapping existed,
+  and pipeline lag, handled with a conservative 2-hour cutoff. It also warns against DATEDIFF to
+  CURRENT_TIMESTAMP(), without worked SQL.
+fidelity:
+  level: adapted
+  note: >
+    Table and column names (EVENTS, SESSIONS with IS_CONVERTED, VISITOR_SUBSCRIBER_MAPPING,
+    ORDERS) follow the catalog entry; SESSION_ID and EVENTS.LOADED_AT are added, the latter so
+    the 2-hour pipeline lag is visible in the data. Pairs 1 and 2 are the latest-state view (L2)
+    on EVENTS and on ORDERS; pair 3 is the retroactive mapping (L1 in the catalog); pair 4 is the
+    pipeline lag with the 2-hour cutoff (L4). The guide's SQL itself was not available, only the
+    catalog's paraphrase; queries, lag distribution and values are mine. Because EVENTS lags, the
+    clean twin of pair 1 also uses the 2-hour cutoff. The CURRENT_TIMESTAMP() warning (L7) is not
+    rebuilt: the catalog records no worked SQL, and a feature whose only fault is the wall clock
+    does not change when the data is cut to what was knowable, so it cannot pass the registered
+    self-check.
+check:
+  spine_key: [SESSION_ID]
+queries:
+  - {file: leaky_1.sql, label: leaky, leak_type: L2, pair: 1}
+  - {file: clean_1.sql, label: clean, pair: 1}
+  - {file: leaky_2.sql, label: leaky, leak_type: L2, pair: 2}
+  - {file: clean_2.sql, label: clean, pair: 2}
+  - {file: leaky_3.sql, label: leaky, leak_type: L1, also_matches: [L2], pair: 3}
+  - {file: clean_3.sql, label: clean, pair: 3}
+  - {file: leaky_4.sql, label: leaky, leak_type: L4, pair: 4}
+  - {file: clean_4.sql, label: clean, pair: 4}

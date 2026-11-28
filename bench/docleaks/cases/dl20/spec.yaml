@@ -1,0 +1,10 @@
+# Each observation is scored at obs_ts with the account's feature values that had landed by then.
+label_table: observations
+entity_keys: [account_id]
+prediction_ts: obs_ts
+label_columns: [is_fraud]
+time_columns: {observations: obs_ts, transaction_features: feature_ts}
+availability_columns: {transaction_features: landed_at}
+static_tables: []
+# The source delay of the feature set: a row lands at most this long after feature_ts.
+max_ingest_delay: {transaction_features: 12 hours}
