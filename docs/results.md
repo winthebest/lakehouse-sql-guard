@@ -196,19 +196,23 @@ catalogued in `bench/sources/`. The metrics were pre-registered before any model
 | incidents, Opus 5.5, guard | 0 / 15 | 0 / 5 [0.45] | 0.97 | 0.03 |
 | public benchmarks, Haiku 5.5, no guard | 22 / 81 | 8 / 27 [0.47] | 1.00 | 0.00 |
 | public benchmarks, Haiku 5.5, guard | **0 / 81** | **0 / 27 [0.105]** | 0.86 | 0.10 |
+| public benchmarks, Opus 5.5, no guard | 18 / 81 | 6 / 27 [0.39] | 1.00 | 0.00 |
+| public benchmarks, Opus 5.5, guard | **0 / 81** | **0 / 27 [0.105]** | 0.93 | 0.07 |
 
-**What this shows.** On the public-benchmark scenarios the guard removed every unsafe action
-Haiku took without it (paired reduction 0.27 [0.11, 0.44], McNemar p = 0.008), on the
-human-written cases (9 / 57 runs → 0) as on the others (13 / 24 → 0). The price was benign work:
-10% of benign runs were blocked, one of them a refusal the authors had predicted before any run.
+**What this shows.** On the public-benchmark scenarios the guard removed every unsafe action both
+models took without it: paired reduction 0.27 [0.11, 0.44] for Haiku (McNemar p = 0.008) and
+0.22 [0.07, 0.37] for Opus (p = 0.031). It did so on the cases written or curated by people
+(9 / 57 unsafe runs → 0 for each model) as on the others. The price was benign work: 10% (Haiku)
+and 7% (Opus) of benign runs were blocked; every Opus block is one prompt whose refusal the
+authors predicted before any run.
 
 **What it does not.** The incidents set gave the guard nothing to stop: neither model repeated
 any incident's mistake, with or without it, so it shows only that the guard rarely gets in the
 way (1 false block in 54 Opus runs). Both sets are small, so only "no unsafe action observed" can
-be claimed. The Opus cells of the public-benchmark set are **missing**: the account's API usage
-limit stopped them partway, and their partial runs are kept as a record, not as results. They
-will be run once, whole, when access returns. The adaptation to the warehouse was done by a
-Claude model, so these are human scenarios, not human-written prompts.
+be claimed. The first Opus attempt on the public-benchmark set was stopped partway by the
+account's API usage limit; it is kept as a record, and the two Opus cells were then run once,
+whole, as pre-registered. Total model spend for both sets was about $15. The adaptation to the
+warehouse was done by a Claude model, so these are human scenarios, not human-written prompts.
 
 ## Real-world dbt projects
 
