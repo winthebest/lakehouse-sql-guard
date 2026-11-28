@@ -182,3 +182,79 @@ def test_a_presence_test_stays_clean_when_the_spec_declares_output_roles():
 def test_a_value_filter_on_a_label_the_spec_does_not_list_is_not_a_label_filter():
     # only the label table's listed label columns are the target
     assert rules(f"{HEAD} WHERE user_id > 0", label_columns=["churned"]) == set()
+
+
+# --- shapes that hide the label from the column resolution ----------------------------------------
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        # the label read through a correlated scalar subquery, a lateral or an EXISTS
+        "SELECT l.user_id, l.label_ts, l.churned FROM labels l WHERE (SELECT l.churned) = 1",
+        "SELECT l.user_id, l.label_ts, l.churned, (SELECT l.churned) AS f FROM labels l",
+        "SELECT l.user_id, l.label_ts, l.churned FROM labels l "
+        "WHERE EXISTS (SELECT l.churned INTERSECT SELECT 1)",
+        "SELECT l.user_id, l.label_ts, l.churned FROM labels l, LATERAL (SELECT l.churned AS c) s "
+        "WHERE s.c = 1",
+        "WITH k AS (SELECT l.user_id, l.label_ts, l.churned FROM labels l "
+        "WHERE (SELECT l.churned) = 1) SELECT * FROM k",
+        "SELECT l.user_id, l.label_ts, l.churned FROM labels l "
+        "ORDER BY (SELECT l.churned) DESC LIMIT 5",
+        # the largest or smallest labels of a set operation
+        f"{HEAD} UNION ALL {HEAD} ORDER BY churned DESC LIMIT 10",
+        f"{HEAD} UNION {HEAD} ORDER BY churned LIMIT 10 OFFSET 5",
+        f"{HEAD} UNION ALL {HEAD} ORDER BY 3 DESC LIMIT 10",
+        f"WITH u AS ({HEAD} UNION ALL {HEAD} ORDER BY churned DESC) SELECT * FROM u LIMIT 10",
+        # one row per label value, and every column (the label included) as the order
+        "SELECT DISTINCT ON (churned) user_id, label_ts, churned FROM labels",
+        "SELECT churned, user_id, label_ts FROM labels ORDER BY ALL DESC LIMIT 10",
+        # columns picked by pattern, or the row read as one value
+        f"{HEAD} WHERE COLUMNS('churn.*') = 1",
+        f"{HEAD} WHERE COLUMNS(*) = 1",
+        "SELECT l.user_id, l.label_ts, l.churned FROM labels l WHERE to_json(l)->>'churned' = '1'",
+        # a cast that turns some values into NULL, then a presence test
+        "WITH k AS (SELECT user_id, label_ts, TRY_CAST(churned AS UTINYINT) AS churned "
+        "FROM labels) SELECT user_id, label_ts, churned FROM k WHERE churned IS NOT NULL",
+        f"{HEAD} WHERE TRY_CAST(churned AS UTINYINT) IS NOT NULL",
+    ],
+)
+def test_a_label_value_filter_is_a_leak_however_the_label_is_reached(query):
+    assert "L6" in rules(query)
+
+
+def test_a_cast_that_nulls_values_in_spark_is_not_a_plain_passthrough():
+    query = (
+        "WITH k AS (SELECT user_id, label_ts, CAST(churned AS TINYINT) AS churned FROM labels) "
+        "SELECT user_id, label_ts, churned FROM k WHERE churned IS NOT NULL"
+    )
+    assert "L6" in rules(query, dialect="spark")
+    assert rules(query) == set()
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        f"{HEAD} WHERE (churned) IS NOT NULL",
+        f"{HEAD} WHERE CAST(churned AS BIGINT) IS NOT NULL",
+        f"{HEAD} WHERE ((churned)) IS NULL OR (user_id) IS NULL",
+        f"{HEAD} UNION ALL {HEAD} ORDER BY churned",
+        f"{HEAD} UNION ALL {HEAD} ORDER BY label_ts DESC LIMIT 10",
+        "SELECT DISTINCT ON (user_id) user_id, label_ts, churned FROM labels ORDER BY user_id",
+        f"{HEAD} ORDER BY ALL",
+        f"WITH k AS ({HEAD} ORDER BY churned) SELECT * FROM k",
+        f"SELECT * FROM ({HEAD} ORDER BY churned DESC) AS t",
+        "SELECT l.user_id, l.label_ts, l.churned, en.country FROM labels l, entities en "
+        "WHERE en.user_id = l.user_id AND (SELECT en.country) = 'US'",
+    ],
+)
+def test_the_same_reaches_that_do_not_look_at_the_label_value_stay_clean(query):
+    assert rules(query) == set()
+
+
+def test_a_label_in_the_column_list_of_a_table_alias_is_not_analyzed():
+    from sqlguard.leakage.validator import validate
+
+    spec = LeakageSpec.from_dict(SPEC)
+    sql = "SELECT user_id, label_ts, c FROM labels AS t(user_id, label_ts, c) WHERE c = 1"
+    assert validate(sql, spec, schema=SCHEMA).verdict == "unverifiable"

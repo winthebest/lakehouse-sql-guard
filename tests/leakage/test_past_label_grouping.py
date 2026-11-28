@@ -144,3 +144,9 @@ def test_a_limit_in_the_chain_makes_the_earliest_day_a_partial_sum():
         "LEFT JOIN books b ON s.book_id = b.book_id ORDER BY s.sale_date DESC LIMIT 1000",
     )
     assert rules(sql)
+
+
+def test_a_limit_over_an_order_by_the_per_day_sum_keeps_the_rows_with_the_largest_labels():
+    ordered = fact(LAG).replace("FROM daily\n", "FROM daily ORDER BY daily_quantity DESC\n")
+    assert rules(ordered) == set()
+    assert "L6" in rules(ordered + " LIMIT 10")
