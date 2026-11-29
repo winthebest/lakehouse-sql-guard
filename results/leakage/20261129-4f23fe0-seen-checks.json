@@ -1,0 +1,147 @@
+{
+  "dev": false,
+  "label": "seen: these data were read while the rules were developed; not held-out evidence",
+  "code_sha": "4f23fe0",
+  "tag": "rules-frozen-v4",
+  "R1": {
+    "cases": {
+      "dev": 373,
+      "dev_v1b": 138,
+      "holdout_v2": 316,
+      "holdout_v3": 221,
+      "real": 27
+    },
+    "verdict_changes": {
+      "dev": 0,
+      "dev_v1b": 0,
+      "holdout_v2": 0,
+      "holdout_v3": 14,
+      "real": 0
+    },
+    "rule_id_changes": {
+      "dev": 0,
+      "dev_v1b": 0,
+      "holdout_v2": 0,
+      "holdout_v3": 23,
+      "real": 0
+    },
+    "leaky_lost": {
+      "dev": {
+        "static": [],
+        "combined": []
+      },
+      "dev_v1b": {
+        "static": [],
+        "combined": []
+      },
+      "holdout_v2": {
+        "static": [],
+        "combined": []
+      },
+      "holdout_v3": {
+        "static": [],
+        "combined": []
+      },
+      "real": {
+        "static": [],
+        "combined": []
+      }
+    },
+    "clean_newly_flagged": {
+      "dev": {
+        "static": [],
+        "combined": []
+      },
+      "dev_v1b": {
+        "static": [],
+        "combined": []
+      },
+      "holdout_v2": {
+        "static": [],
+        "combined": []
+      },
+      "holdout_v3": {
+        "static": [],
+        "combined": []
+      },
+      "real": {
+        "static": [],
+        "combined": []
+      }
+    },
+    "differences_from_the_development_run_3aa5548": {
+      "dev": 0,
+      "dev_v1b": 0,
+      "holdout_v2": 0,
+      "holdout_v3": 0,
+      "real": 0
+    },
+    "note": "holdout_v3 is the set the v3 false positives came from: its 14 changed verdicts are clean templates that stopped being flagged"
+  },
+  "D10": {
+    "original_specs": {
+      "runs": 160,
+      "replay_status": {
+        "mismatch": 11,
+        "pass": 38,
+        "unverifiable": 31
+      },
+      "unverifiable_total": 31,
+      "unverifiable_by_time_type": 30,
+      "unverifiable_other": [
+        "kl05/leaky_1.sql"
+      ],
+      "errors": 0,
+      "static": {
+        "leaky->leaky": 40,
+        "clean->clean": 35,
+        "clean->leaky": 5
+      }
+    },
+    "variant_specs": {
+      "runs": 160,
+      "replay_status": {
+        "mismatch": 23,
+        "pass": 54,
+        "unverifiable": 3
+      },
+      "unverifiable_total": 3,
+      "unverifiable_by_time_type": 0,
+      "unverifiable_other": [
+        "kl05/leaky_1.sql",
+        "kl07/leaky_1.sql",
+        "kl07/leaky_2.sql"
+      ],
+      "errors": 0,
+      "static": {
+        "leaky->leaky": 40,
+        "clean->clean": 39,
+        "clean->leaky": 1
+      }
+    },
+    "note": "the harness runs a tree that is not the v0.2.0 release only with --dev, so these two files carry dev: true"
+  },
+  "D11": {
+    "clean_templates_flagged": "see the seen report: combined 2/70, static 2/70, replay 0/70",
+    "clean_cases_flagged_static": "3/111",
+    "fpr_by_case_static": 0.027,
+    "fpr_by_case_combined": 0.027
+  },
+  "D12": {
+    "leaky_cases_missed_combined": 0,
+    "recall_static_by_case": "104/110",
+    "recall_static_value": 0.9455
+  },
+  "D13": {
+    "old_specs": {
+      "findings": 19,
+      "true_found": 16,
+      "true_total": 16,
+      "false_labelled_findings": 3,
+      "control_findings": 2
+    },
+    "control_with_v4_spec_findings": 1,
+    "matched_by": "finding id against the labelled results/realworld/findings.csv of the first round"
+  },
+  "note": "All runs were made with HEAD at the commit of the tag and no modified tracked file; the Kaggle reports say 'dirty tree' because the new pre-registration and result files were untracked at the time. dbt round 1 used the real-world harness with --rules-tag rules-frozen-v4 (dev: false); the Kaggle harness runs a tree other than the v0.2.0 release only with --dev. Round 2 of the dbt projects and the 15 mutants were not rerun here."
+}
