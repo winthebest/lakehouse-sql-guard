@@ -184,16 +184,16 @@ def prereg():
     return yaml.safe_load(PREREG_PATH.read_text(encoding="utf-8"))
 
 
-def test_the_freeze_fields_are_left_empty_for_the_freeze_to_fill(prereg):
-    assert set(prereg["freeze"]) >= {"tag", "commit", "thresholds", "files_sha256", "seed"}
-    assert [k for k, v in prereg["freeze"].items() if v is None] == [
-        "tag",
-        "commit",
-        "checker_src_tree",
-        "thresholds",
-        "files_sha256",
-    ]
-    assert prereg["freeze"]["seed"] == 42
+def test_the_freeze_fields_are_empty_until_the_freeze_fills_them_all_at_once(prereg):
+    frozen = prereg["freeze"]
+    assert set(frozen) >= {"tag", "commit", "thresholds", "files_sha256", "seed"}
+    assert frozen["seed"] == 42 and frozen["thresholds_fit_on"] == "dev"
+    filled = ("tag", "commit", "checker_src_tree", "thresholds", "files_sha256")
+    if frozen["tag"] is None:
+        assert [k for k, v in frozen.items() if v is None] == list(filled)
+    else:
+        assert frozen["tag"] == "rules-frozen-v4"
+        assert all(frozen[k] for k in filled)
 
 
 def test_the_sample_sizes_registered_are_the_ones_the_bound_gives(prereg):
@@ -309,6 +309,12 @@ def test_the_freeze_covers_the_new_briefs_specs_and_searches_but_not_the_file_it
         "bench/leakage/spec_holdout_v4_w2.yaml",
         "bench/realworld/round3/search-prereg.yaml",
         "bench/docleaks/search-prereg.yaml",
+        "bench/realworld/run.py",  # the harnesses that run the checker on real projects and cases
+        "bench/realworld/rows.py",
+        "bench/realworld/checkout.py",
+        "bench/realworld/agreement.py",
+        "bench/kaggle/evaluate.py",
+        "bench/kaggle/check_cases.py",
         "bench/leakage/world.py",
         "bench/leakage/metrics.py",
     } <= names

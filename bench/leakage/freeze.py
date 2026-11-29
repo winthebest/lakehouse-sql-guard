@@ -2,8 +2,12 @@
 
 The pre-registration records the SHA-256 of everything that decides a verdict or builds the cases:
 all of `src/sqlguard`, the leakage harness (`bench/leakage/*.py`, every YAML there: specs, split
-manifest), the benchmark entry point, the author briefs, the dependency pins (`uv.lock`,
-`pyproject.toml`), and the template directories of the splits seen so far. A run on a
+manifest), the benchmark entry point, the harnesses that run the checker on the dbt projects, the
+Kaggle cases and the documented-leak cases, the author briefs, the registered searches, the
+dependency pins (`uv.lock`, `pyproject.toml`), and the template directories of the splits seen so
+far. The registration of the held-out goals (`bench/heldout-v4-prereg.yaml`) is not in the list:
+the freeze fills it with the digest of the others, so a hash of it would change the moment it is
+filled; git history is its record. A run on a
 split nobody has seen compares the working tree with that record and the checkout with the commit
 the pre-registration was written at, so a rule, a parser or a harness edited after the freeze is
 caught whether or not it reached a commit, and whatever the working directory is.
@@ -28,6 +32,13 @@ FROZEN_GLOBS = (
     "bench/leakage/*.py",
     "bench/leakage/**/*.yaml",
     "bench/briefs/*.md",
+    # the harnesses that run the checker on real dbt projects and on the Kaggle and documented cases
+    "bench/realworld/run.py",
+    "bench/realworld/rows.py",
+    "bench/realworld/checkout.py",
+    "bench/realworld/agreement.py",
+    "bench/kaggle/evaluate.py",
+    "bench/kaggle/check_cases.py",
     # the registered searches for the held-out sets from real projects and documented leaks
     "bench/realworld/round3/search-prereg.yaml",
     "bench/docleaks/search-prereg.yaml",
