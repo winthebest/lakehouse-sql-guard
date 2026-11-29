@@ -132,4 +132,28 @@ goals:
     - how many sources were read, kept and rejected, and the reasons
 
 # Amendments are appended here and committed on their own, each before the work it changes.
-amendments: []
+amendments:
+  - date: "2026-11-28"
+    note: registered before any source was read
+    change: >-
+      Two human-curated lists are added as sources. They are processed after the registered
+      searches S1 to S12, in the order below; the ids S13 and S14 are used because S11 and S12 are
+      already registered queries. Each list entry that passes the filter is a candidate source,
+      read in the list's own order, checked with the exclusion tool first, and recorded in the
+      catalog like a search result. The keep and reject criteria, the stop rule and everything else
+      in this file are unchanged.
+    sources:
+      - id: S13
+        kind: leakage_article
+        list: >-
+          Kapoor and Narayanan, "Leakage and the reproducibility crisis in ML-based science",
+          running list at https://reproducible.cs.princeton.edu/
+        filter: >-
+          only entries whose described pitfall is temporal leakage (the list's temporal category);
+          each listed paper is a candidate source, read in the list's order
+      - id: S14
+        kind: leakage_article
+        list: the table at https://github.com/GrigoriiTarasov/Leaks-in-ML-DS-prevention
+        filter: >-
+          only rows about time or temporal leakage; every row whose source is Kaggle is excluded
+          (an excluded kind), read in the table's order

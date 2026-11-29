@@ -1,6 +1,7 @@
 """The registered protocol of the documented-leak set (H3): the Kaggle catalog is out, the source
 kinds are named, and the goals are the ones the sample sizes can prove."""
 
+import csv
 from pathlib import Path
 
 import pytest
@@ -81,6 +82,27 @@ def test_the_goals_follow_from_the_sample_size_and_the_exact_bound(prereg):
         fpr["false_positives_allowed"] == freeze.max_errors_allowed("fpr", 30, fpr["at_most"]) == 2
     )
     assert (recall["bound"], fpr["bound"]) == ("lower", "upper")
+
+
+def test_the_catalog_has_the_registered_columns_and_no_excluded_source(prereg):
+    with open("bench/docleaks/catalog.csv", newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle)
+        rows = list(reader)
+        columns = reader.fieldnames
+    registered = prereg["catalog"]["columns"]
+    assert columns[: len(registered)] == registered
+    assert [row["id"] for row in rows] == [f"dl{n:02d}" for n in range(1, len(rows) + 1)]
+    assert {row["status"] for row in rows} <= {"kept", "rejected"}
+    ids = {row["id"] for row in rows}
+    for row in rows:
+        assert not exclusions.is_excluded(row["url"]), row["id"]
+        assert row["status"] == "kept" or row["reason"], row["id"]
+        assert not row["duplicate_of"] or row["duplicate_of"] in ids, row["id"]
+    for row in (r for r in rows if r["status"] == "kept"):
+        assert row["quote"] and len(row["quote"].split()) <= 120, row["id"]
+        assert row["leak_type"] in {f"L{n}" for n in range(1, 8)}, row["id"]
+        assert not row["duplicate_of"], row["id"]
+    assert len([row for row in rows if not row["duplicate_of"]]) <= 80
 
 
 def test_the_case_brief_and_the_case_format_agree(prereg):

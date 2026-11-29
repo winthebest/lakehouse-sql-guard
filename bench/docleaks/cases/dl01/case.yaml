@@ -1,0 +1,35 @@
+catalog_id: dl01
+title: "The Model That Learned From the Future: A Temporal Leakage Postmortem"
+source_urls:
+  - https://aravinds-kannappan.github.io/posts/2025/08/temporal-leakage-postmortem/
+source_kind: [postmortem]
+author_or_org: Aravind Kannappan (personal blog)
+license_or_terms: copyright the author; no reuse license stated
+catalog_quote: >-
+  A claim on day $t$ got a fraud rate computed using claims from $t+1$ through $t+15$
+leak_type: L1
+description: >
+  A fraud model scored insurance claims with a per-provider rolling fraud rate. The rolling window
+  was centred: it ran 14 rows back and 15 rows forward in claim-date order, so the rate attached to
+  a claim counted the fraud flags of the provider's next 15 claims, which do not exist yet when the
+  claim is scored. Offline numbers looked good because those later flags carry the provider's
+  fraud spells. The rebuild keeps the window and moves its end before the current claim.
+fidelity:
+  level: adapted
+  note: >
+    Table and column names (claims, provider_id, claim_date, is_fraud) follow the catalog entry;
+    claim_id and amount are added. The source's code was not available, only the catalog's
+    paraphrase and quote; the exact frame of the source (14 back, 15 forward) is query 1. Queries 2
+    and 3 express the same forward-reaching window by date range and by a self-join (my variants,
+    not in the source). The fix the source applied is not known; the clean twins end the window at
+    the claim before. Assumed: a claim's fraud flag is settled one day after the claim (declared
+    as label_known_after), and a provider files at most one claim per day, two to six days apart.
+check:
+  spine_key: [claim_id]
+queries:
+  - {file: leaky_1.sql, label: leaky, leak_type: L1, pair: 1}
+  - {file: clean_1.sql, label: clean, pair: 1}
+  - {file: leaky_2.sql, label: leaky, leak_type: L1, pair: 2}
+  - {file: clean_2.sql, label: clean, pair: 2}
+  - {file: leaky_3.sql, label: leaky, leak_type: L1, pair: 3}
+  - {file: clean_3.sql, label: clean, pair: 3}

@@ -1,0 +1,7 @@
+# Room occupancy: each observation is predicted at its own ts from the sensor readings before it.
+label_table: ground_truth
+entity_keys: [room]
+prediction_ts: ts
+label_columns: [occupied]
+time_columns: {ground_truth: ts, room_co2: ts, room_temperature: ts, room_humidity: ts}
+static_tables: []

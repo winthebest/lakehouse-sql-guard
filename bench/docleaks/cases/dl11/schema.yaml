@@ -1,0 +1,35 @@
+# Sensor readings and occupancy observations, all keyed by room and ts.
+tables:
+  ground_truth:
+    columns:
+      room: INTEGER
+      ts: TIMESTAMP
+      occupied: TINYINT
+    event_time: ts
+    availability_time: null
+  room_co2:
+    columns:
+      room: INTEGER
+      ts: TIMESTAMP
+      co2: INTEGER
+    event_time: ts
+    availability_time: null
+  room_temperature:
+    columns:
+      room: INTEGER
+      ts: TIMESTAMP
+      temperature: DOUBLE
+    event_time: ts
+    availability_time: null
+  room_humidity:
+    columns:
+      room: INTEGER
+      ts: TIMESTAMP
+      humidity: DOUBLE
+    event_time: ts
+    availability_time: null
+spine:
+  table: ground_truth
+  entity_keys: [room]
+  prediction_time: ts
+  label_columns: [occupied]

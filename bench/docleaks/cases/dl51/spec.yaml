@@ -1,0 +1,7 @@
+# Churn is predicted at label_time from the user attributes known before it.
+label_table: labels
+entity_keys: [user_id]
+prediction_ts: label_time
+label_columns: [churned]
+time_columns: {labels: label_time, features: updated_at}
+static_tables: []

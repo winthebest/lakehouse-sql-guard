@@ -1,0 +1,37 @@
+catalog_id: dl18
+title: Point-in-time joins
+source_urls:
+  - https://docs.feast.dev/getting-started/concepts/point-in-time-joins
+source_kind: [feature-store-docs]
+author_or_org: Feast project
+license_or_terms: Feast is Apache-2.0; docs carry no separate license
+catalog_quote: >-
+  a value that was backfilled or corrected after an entity dataframe timestamp can still be
+  returned for it
+leak_type: L4
+description: >
+  Feast's point-in-time join takes, for each entity row, the latest feature row whose event
+  timestamp is before the entity timestamp and within the time-to-live (2 hours for
+  driver_hourly_stats). The bound is on the feature's event time only. A row that was backfilled
+  or corrected later, with an earlier event time, is still returned for entity rows that were
+  created before the row existed. Filtering on the created timestamp fixes it.
+fidelity:
+  level: adapted
+  note: >
+    Table and column names (driver_hourly_stats with driver_id, event_timestamp, created,
+    trips_today, earnings_today; entity rows with driver_id, event_timestamp, trip_success) and
+    the 2-hour TTL follow the catalog entry; the entity table is called entity_df here. The rates
+    of backfills and corrections and all values are assumed. Feast compares event timestamps with
+    <=; the queries use < and no stats row falls exactly on an entity timestamp, so the boundary
+    plays no part. The documentation describes the join, not SQL; the three queries (latest row
+    via QUALIFY, latest row via a subquery, aggregates over the TTL window) are my renderings of
+    that join, each with and without the created-time filter.
+check:
+  spine_key: [driver_id, event_timestamp]
+queries:
+  - {file: leaky_1.sql, label: leaky, leak_type: L4, pair: 1}
+  - {file: clean_1.sql, label: clean, pair: 1}
+  - {file: leaky_2.sql, label: leaky, leak_type: L4, pair: 2}
+  - {file: clean_2.sql, label: clean, pair: 2}
+  - {file: leaky_3.sql, label: leaky, leak_type: L4, pair: 3}
+  - {file: clean_3.sql, label: clean, pair: 3}

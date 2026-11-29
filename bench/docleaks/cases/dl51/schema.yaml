@@ -1,0 +1,22 @@
+# The article's two tables: churn outcomes and versioned user attributes.
+tables:
+  labels:
+    columns:
+      user_id: BIGINT
+      label_time: TIMESTAMP
+      churned: TINYINT
+    event_time: label_time
+    availability_time: null
+  features:
+    columns:
+      user_id: BIGINT
+      updated_at: TIMESTAMP
+      country: VARCHAR
+      tier: VARCHAR
+    event_time: updated_at
+    availability_time: null
+spine:
+  table: labels
+  entity_keys: [user_id]
+  prediction_time: label_time
+  label_columns: [churned]

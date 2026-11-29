@@ -1,0 +1,10 @@
+# Fraud scoring at claim time: each claim is scored on its claim date with the provider's history.
+label_table: claims
+entity_keys: [provider_id]
+prediction_ts: claim_date
+label_columns: [is_fraud]
+time_columns: {claims: claim_date}
+static_tables: []
+# Assumed (the source gives no review delay): a claim's fraud flag is settled one day after the
+# claim, so flags of the provider's earlier claims (at least two days back) may be aggregated.
+label_known_after: 1 day

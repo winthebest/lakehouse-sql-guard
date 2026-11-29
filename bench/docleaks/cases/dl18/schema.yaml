@@ -1,0 +1,23 @@
+# Feast-shaped feature view source and entity rows.
+tables:
+  entity_df:
+    columns:
+      driver_id: BIGINT
+      event_timestamp: TIMESTAMP
+      trip_success: TINYINT
+    event_time: event_timestamp
+    availability_time: null
+  driver_hourly_stats:
+    columns:
+      driver_id: BIGINT
+      event_timestamp: TIMESTAMP   # the hour the stats describe
+      created: TIMESTAMP           # when the row was written (later for backfills and corrections)
+      trips_today: INTEGER
+      earnings_today: DOUBLE
+    event_time: event_timestamp
+    availability_time: created
+spine:
+  table: entity_df
+  entity_keys: [driver_id]
+  prediction_time: event_timestamp
+  label_columns: [trip_success]
