@@ -18,13 +18,21 @@ version: 1
 registered_at: "2026-11-07"
 
 freeze:               # filled when the rules are frozen; null until then
-  tag: null           # rules-frozen-v4
-  commit: null
-  checker_src_tree: null
+  tag: rules-frozen-v4
+  commit: 4f23fe03eee2cfeead823942fef3f60cdf74cd9f   # the commit the tag points at; thresholds and hashes: results/leakage/prereg-4f23fe0.json
+  checker_src_tree: 2ea855824f4188d7920e281846e86b247ce46d9d   # git tree of src/sqlguard at the tag
   thresholds_fit_on: dev              # the same procedure as before: `sqlguard-bench leakage prereg --seed 42`
-  thresholds: null                    # per detector, fit on dev at a false positive rate of at most 0.05
+  thresholds:           # per detector, fit on dev at a false positive rate of at most 0.05; the same fit as rules-frozen-v3 gave (static 0.425, replay 0.00397, combined 0.475)
+    baseline: null
+    static: 0.425
+    replay: 0.003968253968253968
+    combined: 0.475
+    v1_static: 0.925
+    v1_combined: 0.9924999999999999
+    v2v1_static: 0.625
+    v2v1_combined: 0.67
   seed: 42
-  files_sha256: null                  # bench.leakage.freeze.frozen_hashes at the freeze
+  files_sha256: f02f5bde12f054841b765a4d9d3fef1519571df5f5aebc92d7726eb07bf66f04   # bench.leakage.freeze.digest of the 447 file hashes in the pre-registration file
 
 reporting_labels:
   dev: tuned on; the rules were changed while looking at it; says nothing about unseen data
@@ -142,3 +150,61 @@ spend: >-
 release: >-
   The version 0.3.0 is released only after the user has read these results and agreed. A goal that is
   missed is reported as missed, with the interval.
+
+# Amendments, written after the freeze and before any held-out data was checked. Each says what it
+# records. Nothing above this line changed after the freeze except the `freeze:` fields it fills;
+# the goals, the sample sizes and the reporting rules above stand except where an amendment names
+# them.
+amendments:
+  - id: A1
+    date: "2026-11-29"
+    about: the safety policy
+    text: >-
+      The safety policy is not part of this freeze and has not changed. `src/sqlguard/safety` and
+      `config` are identical to the tag `policy-frozen-v3` (`git diff --quiet policy-frozen-v3 HEAD
+      -- src/sqlguard/safety config`). There is no `policy-frozen-v4`: the policy stays
+      `policy-frozen-v3`.
+  - id: A2
+    date: "2026-11-29"
+    about: H3 was written before the freeze, and is sealed
+    text: >-
+      This file says H3 is created after the freeze, like H1 and H2. It was not. The catalog of
+      sources (`bench/docleaks/catalog.csv`, 125 rows read, 7 kept, 118 rejected) and the seven cases
+      rebuilt from the kept sources (`bench/docleaks/cases`) were built before the tag
+      `rules-frozen-v4`, on branches merged just before it (the registration of the two curated
+      lists as extra sources, then the catalog, then the cases; merged at 6b96136). The cases were
+      rebuilt by an agent with no web access and no access to the checker. Nobody who developed the
+      rules read the cases, and the checker has never been run on them. These are statements, not
+      checks: no tool verifies them. The freeze does not hash these files, so the seal is the git
+      record at the tag.
+    sealed_at_the_tag:
+      bench_docleaks_tree: bb9d9abb4d1b30a1afbdece4b8515f350b807328
+      bench_docleaks_cases_tree: 35b15bc05493e4648d0615aa4de404b076bf58d8
+      catalog_sha256: 1cf979085900c6e9b8eb74050dfa1191cc14961862489ef0018686e7d2a47ef5
+    reporting_label: >-
+      For H3 the label `held_out` above ("written or found after the freeze") reads "written before
+      the freeze, sealed, run once". The results of H3 are reported with that sentence.
+    stop_limit: >-
+      The registered stop rule for the search is 80 sources read. The catalog has 125 rows, and the
+      amendment that added the two curated lists does not say whether their entries count against
+      that limit. Reported here as read, not explained away.
+  - id: A3
+    date: "2026-11-29"
+    about: the real size of H3, and its targets at that size
+    text: >-
+      Planned: at least 10 cases and at least 30 leaky and 30 clean queries. Built: 7 cases (3 or 4
+      leaky and the same number of clean queries each; counted from the files), 22 leaky and 22
+      clean queries. The goals are judged on the one-sided 95% Clopper-Pearson bound at the real
+      sizes, computed here before any run with the same rule as every other goal
+      (`bench.leakage.freeze.max_errors_allowed`). This replaces, for H3, `short_size_rule` above
+      and `size_note` of the search registration: both goals can still be met or missed at 22
+      queries (no error at all needs 11 leaky and 14 clean queries), so neither is reported as
+      "not enough to judge". The goals are stricter in errors than planned: one miss and one false
+      positive at most, instead of three and two.
+    sizes: {cases: 7, leaky_queries: 22, clean_queries: 22}
+    sample_sizes:
+      H3_recall_actual: {kind: recall, n: 22, threshold: 0.75, max_errors: 1, min_n_by_errors: {"0": 11, "1": 18, "2": 23, "3": 29}}
+      H3_fpr_actual:    {kind: fpr,    n: 22, threshold: 0.20, max_errors: 1, min_n_by_errors: {"0": 14, "1": 22, "2": 30, "3": 37}}
+    note: >-
+      The cluster bootstrap by case, reported beside the exact bound, has 7 clusters: it is wide and
+      is not judged.

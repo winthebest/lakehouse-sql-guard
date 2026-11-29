@@ -1,6 +1,7 @@
 """What is registered before the held-out sets exist: the sample sizes the targets need, the
 quotas an author's set is held to, and the files the freeze covers."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -208,6 +209,48 @@ def test_the_sample_sizes_registered_are_the_ones_the_bound_gives(prereg):
     h2 = prereg["sample_sizes"]["H2_precision"]
     assert freeze.target_met("precision", 16, h2["n"], h2["threshold"])
     assert not freeze.target_met("precision", 17, h2["n"], h2["threshold"])
+
+
+def test_the_freeze_record_names_the_tag_and_the_thresholds_of_the_pre_registration(prereg):
+    frozen = prereg["freeze"]
+    short = frozen["commit"][:7]
+    record = json.loads(Path(f"results/leakage/prereg-{short}.json").read_text(encoding="utf-8"))
+    assert record["git_sha"] == short and record["seed"] == frozen["seed"] == 42
+    assert frozen["thresholds"] == record["thresholds"]
+    assert frozen["files_sha256"] == freeze.digest(record["frozen_files"])
+    for name in (
+        "bench/realworld/run.py",
+        "bench/kaggle/evaluate.py",
+        "bench/docleaks/search-prereg.yaml",
+        "bench/realworld/round3/search-prereg.yaml",
+    ):
+        assert name in record["frozen_files"]
+    assert set(record["seen_splits"]) == {"dev", "dev_v1b", "holdout_v2", "holdout_v3"}
+
+
+def test_each_amendment_keeps_the_sizes_the_bound_gives(prereg):
+    by_id = {a["id"]: a for a in prereg["amendments"]}
+    assert (
+        "policy-frozen-v3" in by_id["A1"]["text"] and "no `policy-frozen-v4`" in by_id["A1"]["text"]
+    )
+    assert "before the tag" in by_id["A2"]["text"] and by_id["A2"]["sealed_at_the_tag"]
+    a3 = by_id["A3"]
+    for name, entry in a3["sample_sizes"].items():
+        want = freeze.describe_target(entry["kind"], entry["n"], entry["threshold"])
+        assert entry["max_errors"] == want["max_errors"], name
+        assert entry["min_n_by_errors"] == want["min_n_by_errors"], name
+
+
+def test_the_real_size_of_the_documented_cases_is_what_the_amendment_says(prereg):
+    sizes = {a["id"]: a for a in prereg["amendments"]}["A3"]["sizes"]
+    cases = [d for d in sorted(Path("bench/docleaks/cases").iterdir()) if d.is_dir()]
+    leaky = sum(len(list(d.glob("leaky_*.sql"))) for d in cases)
+    clean = sum(len(list(d.glob("clean_*.sql"))) for d in cases)
+    assert (len(cases), leaky, clean) == (
+        sizes["cases"],
+        sizes["leaky_queries"],
+        sizes["clean_queries"],
+    )
 
 
 def goals_of(prereg, name):
